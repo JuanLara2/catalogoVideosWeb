@@ -1,5 +1,5 @@
 const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1hGf1dxYecCIR9I4CZqUXKoLzqqBV1sxwCVMqDryn2RQ/gviz/tq?tqx=out:csv&sheet=Videos";
-const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx3ahePUT2J5vSfHXG64JppqFOiOQsbqgS17X30JhD9lS2kiwj-UQkysND4XAAsFGtBng/exec";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyuDnDs15UOyeE7opFSodeVB8zcDwf4DTkkxQNhxrH54dUMEiH4bfKAvIbQNEcgAVjt2A/exec";
 const STORAGE_KEY = "mi-videoteca-baile-status-overrides-v1";
 const THUMBNAIL_CACHE_KEY = "mi-videoteca-baile-thumbnail-cache-v1";
 const TIKTOK_ID_CACHE_KEY = "mi-videoteca-baile-tiktok-id-cache-v1";
