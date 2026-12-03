@@ -23,6 +23,7 @@ const state = {
   search: "",
   featuredVideo: null,
   playerVideo: null,
+  editingVideo: null,
   modalReturnFocus: null,
   addModalReturnFocus: null,
   playerCloseTimer: null,
@@ -66,6 +67,9 @@ const elements = {
   playerMessage: document.querySelector("#player-message"),
   playerStatusButtons: document.querySelector("#player-status-buttons"),
   mirrorToggle: document.querySelector("#mirror-toggle"),
+  playerShare: document.querySelector("#player-share"),
+  playerEdit: document.querySelector("#player-edit"),
+  playerDelete: document.querySelector("#player-delete"),
   mobileHome: document.querySelector("#mobile-home"),
   mobilePending: document.querySelector("#mobile-pending"),
   mobileSearch: document.querySelector("#mobile-search"),
@@ -75,12 +79,15 @@ const elements = {
   addModalClose: document.querySelector("#add-video-close"),
   addModalBackdrop: document.querySelector("#add-video-backdrop"),
   addVideoForm: document.querySelector("#add-video-form"),
+  addVideoTitle: document.querySelector("#add-video-title"),
+  addVideoSubmit: document.querySelector(".add-video-submit"),
   videoLink: document.querySelector("#video-link"),
   pasteVideoLink: document.querySelector("#paste-video-link"),
   videoName: document.querySelector("#video-name"),
   videoCategory: document.querySelector("#video-category"),
   videoCategories: document.querySelector("#video-categories"),
   videoStatus: document.querySelector("#video-initial-status"),
+  videoStatusLegend: document.querySelector("#add-video-status-legend"),
   videoStatusOptions: document.querySelector("#add-video-status-options"),
   toast: document.querySelector("#toast"),
   dataNote: document.querySelector("#data-note")
@@ -809,7 +816,7 @@ function closePlayer() {
   state.playerCloseTimer = setTimeout(() => {
     if (elements.playerModal.classList.contains("is-open")) return;
     elements.playerModal.hidden = true;
-    document.body.classList.remove("modal-open");
+    if (!elements.addModal.classList.contains("is-open")) document.body.classList.remove("modal-open");
   }, MODAL_CLOSE_DELAY);
   const returnFocus = state.modalReturnFocus;
   state.modalReturnFocus = null;
@@ -836,6 +843,72 @@ function updateVideoStatus(video, newStatus) {
       console.error("No se pudo enviar el estado a Google Sheets:", error);
       showToast("Estado guardado localmente; no se pudo enviar a Google Sheets.", true);
     });
+}
+
+function sendSheetMutation(payload, successMessage, errorMessage) {
+  fetch(APPS_SCRIPT_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  })
+    .then(() => showToast(successMessage))
+    .catch((error) => {
+      console.error("No se pudo sincronizar el cambio con Google Sheets:", error);
+      showToast(errorMessage, true);
+    });
+}
+
+function shareVideoByWhatsApp(video) {
+  const text = `🕺 *Paso de ${video.categoria}:* ${video.nombre}\n🔗 ${video.link}`;
+  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+}
+
+function editVideo(video, fields) {
+  const oldLink = video.link;
+  const oldKey = video.key;
+  const updatedVideo = {
+    ...video,
+    nombre: fields.nombre,
+    link: fields.link,
+    estado: fields.estado,
+    categoria: fields.categoria,
+    miniatura: fields.link === oldLink ? video.miniatura : "",
+    key: makeVideoKey(fields)
+  };
+
+  delete state.overrides[oldKey];
+  state.overrides[updatedVideo.key] = fields.estado;
+  Object.assign(video, updatedVideo);
+  saveOverrides();
+  render();
+  openVideoModal(video, elements.playerEdit);
+
+  sendSheetMutation({
+    action: "update_video",
+    oldLink,
+    nombre: fields.nombre,
+    link: fields.link,
+    estado: fields.estado,
+    categoria: fields.categoria
+  }, "✓ Edición enviada a Google Sheets", "Edición guardada localmente; no se pudo enviar a Google Sheets.");
+}
+
+function deleteCurrentVideo() {
+  const video = state.playerVideo;
+  if (!video || !window.confirm(`¿Eliminar “${video.nombre}” de tu videoteca?`)) return;
+
+  state.videos = state.videos.filter((item) => item.key !== video.key);
+  delete state.overrides[video.key];
+  saveOverrides();
+  render();
+  closePlayer();
+  sendSheetMutation({
+    action: "delete_video",
+    link: video.link,
+    nombre: video.nombre
+  }, "✓ Eliminación enviada a Google Sheets", "Eliminación aplicada localmente; no se pudo enviar a Google Sheets.");
 }
 
 async function fetchVideos() {
@@ -921,12 +994,26 @@ function renderVideoCategoryOptions() {
   }));
 }
 
-function openAddVideoModal(returnFocus = document.activeElement) {
+function openAddVideoModal(returnFocus = document.activeElement, videoToEdit = null) {
   clearTimeout(state.addModalCloseTimer);
   state.addModalReturnFocus = returnFocus;
+  state.editingVideo = videoToEdit;
   elements.addVideoForm.reset();
-  setInitialVideoStatus("Por ver");
   renderVideoCategoryOptions();
+  if (videoToEdit) {
+    elements.addVideoTitle.textContent = "Editar paso";
+    elements.addVideoSubmit.textContent = "Guardar cambios";
+    elements.videoStatusLegend.textContent = "Estado";
+    elements.videoName.value = videoToEdit.nombre;
+    elements.videoLink.value = videoToEdit.link;
+    elements.videoCategory.value = videoToEdit.categoria;
+    setInitialVideoStatus(effectiveStatus(videoToEdit));
+  } else {
+    elements.addVideoTitle.textContent = "Agregar nuevo paso";
+    elements.addVideoSubmit.textContent = "Guardar en mi videoteca";
+    elements.videoStatusLegend.textContent = "Estado inicial";
+    setInitialVideoStatus("Por ver");
+  }
   const wasHidden = elements.addModal.hidden;
   elements.addModal.inert = false;
   elements.addModal.hidden = false;
@@ -934,6 +1021,7 @@ function openAddVideoModal(returnFocus = document.activeElement) {
   elements.addModal.classList.add("is-open");
   elements.desktopAdd.setAttribute("aria-expanded", "true");
   elements.mobileAdd.setAttribute("aria-expanded", "true");
+  document.body.classList.add("modal-open");
   updateMobileNavigation();
   elements.videoLink.focus();
 }
@@ -952,6 +1040,8 @@ function closeAddVideoModal() {
   updateMobileNavigation();
   const returnFocus = state.addModalReturnFocus;
   state.addModalReturnFocus = null;
+  state.editingVideo = null;
+  if (!state.playerVideo) document.body.classList.remove("modal-open");
   if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === "function") returnFocus.focus();
 }
 
@@ -997,9 +1087,15 @@ function handleAddVideoSubmit(event) {
     showToast("Elige un estado válido.", true);
     return;
   }
-  if (state.videos.some((video) => validateVideoUrl(video.link) === link)) {
+  const editingVideo = state.editingVideo;
+  if (state.videos.some((video) => video !== editingVideo && validateVideoUrl(video.link) === link)) {
     showToast("Ese enlace ya está en tu videoteca.", true);
     elements.videoLink.focus();
+    return;
+  }
+
+  if (editingVideo) {
+    editVideo(editingVideo, { nombre, link, estado, categoria });
     return;
   }
 
@@ -1103,6 +1199,13 @@ elements.addModalBackdrop.addEventListener("click", closeAddVideoModal);
 elements.mirrorToggle.addEventListener("click", () => {
   setMirrorMode(elements.mirrorToggle.getAttribute("aria-pressed") !== "true");
 });
+elements.playerShare.addEventListener("click", () => {
+  if (state.playerVideo) shareVideoByWhatsApp(state.playerVideo);
+});
+elements.playerEdit.addEventListener("click", () => {
+  if (state.playerVideo) openAddVideoModal(elements.playerEdit, state.playerVideo);
+});
+elements.playerDelete.addEventListener("click", deleteCurrentVideo);
 elements.heroPlay.addEventListener("click", (event) => {
   event.preventDefault();
   if (state.featuredVideo) openVideoModal(state.featuredVideo, event.currentTarget);
@@ -1126,19 +1229,16 @@ document.querySelector("#home-link").addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (!elements.playerModal.hidden && elements.playerModal.classList.contains("is-open")) {
+  if (!elements.addModal.hidden && elements.addModal.classList.contains("is-open")) {
     if (event.key === "Escape") {
       event.preventDefault();
-      closePlayer();
+      closeAddVideoModal();
       return;
     }
     if (event.key === "Tab") {
-      const focusable = [
-        elements.playerClose,
-        elements.mirrorToggle,
-        ...elements.playerStatusButtons.querySelectorAll("button"),
-        ...(elements.playerSource.hidden ? [] : [elements.playerSource])
-      ].filter((element) => !element.disabled && !element.hidden);
+      const focusable = [...elements.addModal.querySelectorAll(
+        'button:not([disabled]), input:not([type="hidden"]):not([disabled]), a[href]'
+      )].filter((element) => !element.hidden);
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -1151,16 +1251,22 @@ document.addEventListener("keydown", (event) => {
     }
     return;
   }
-  if (!elements.addModal.hidden && elements.addModal.classList.contains("is-open")) {
+  if (!elements.playerModal.hidden && elements.playerModal.classList.contains("is-open")) {
     if (event.key === "Escape") {
       event.preventDefault();
-      closeAddVideoModal();
+      closePlayer();
       return;
     }
     if (event.key === "Tab") {
-      const focusable = [...elements.addModal.querySelectorAll(
-        'button:not([disabled]), input:not([type="hidden"]):not([disabled]), a[href]'
-      )].filter((element) => !element.hidden);
+      const focusable = [
+        elements.playerClose,
+        ...(elements.playerSource.hidden ? [] : [elements.playerSource]),
+        ...elements.playerStatusButtons.querySelectorAll("button"),
+        elements.mirrorToggle,
+        elements.playerShare,
+        elements.playerEdit,
+        elements.playerDelete
+      ].filter((element) => !element.disabled && !element.hidden);
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {

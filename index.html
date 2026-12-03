@@ -125,7 +125,7 @@
             </datalist>
           </label>
           <fieldset class="add-video-status">
-            <legend>Estado inicial</legend>
+            <legend id="add-video-status-legend">Estado inicial</legend>
             <div class="add-video-status-options" id="add-video-status-options" role="group" aria-label="Estado inicial">
               <button type="button" data-initial-status="Por ver" aria-pressed="true">Por ver</button>
               <button type="button" data-initial-status="Visto" aria-pressed="false">Visto</button>
@@ -164,6 +164,11 @@
           <span>Estado de aprendizaje</span>
           <div class="player-status" id="player-status-buttons" role="group" aria-label="Cambiar estado del video"></div>
           <button class="mirror-toggle" id="mirror-toggle" type="button" aria-pressed="false">⇄ Modo Espejo</button>
+          <div class="player-actions" role="group" aria-label="Acciones del paso">
+            <button class="player-action player-share" id="player-share" type="button">📲 Compartir por WhatsApp</button>
+            <button class="player-action" id="player-edit" type="button">✏️ Editar</button>
+            <button class="player-action player-delete" id="player-delete" type="button">🗑️ Eliminar</button>
+          </div>
         </div>
       </section>
     </div>
