@@ -1,5 +1,5 @@
 const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1hGf1dxYecCIR9I4CZqUXKoLzqqBV1sxwCVMqDryn2RQ/gviz/tq?tqx=out:csv&sheet=Videos";
-const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx3ahePUT2J5vSfHXG64JppqFOiOQsbqgS17X30JhD9lS2kiwj-UQkysND4XAAsFGtBng/exec";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyuDnDs15UOyeE7opFSodeVB8zcDwf4DTkkxQNhxrH54dUMEiH4bfKAvIbQNEcgAVjt2A/exec";
 const STORAGE_KEY = "mi-videoteca-baile-status-overrides-v1";
 const THUMBNAIL_CACHE_KEY = "mi-videoteca-baile-thumbnail-cache-v1";
 const TIKTOK_ID_CACHE_KEY = "mi-videoteca-baile-tiktok-id-cache-v1";
@@ -895,20 +895,32 @@ function editVideo(video, fields) {
   }, "✓ Edición enviada a Google Sheets", "Edición guardada localmente; no se pudo enviar a Google Sheets.");
 }
 
-function deleteCurrentVideo() {
-  const video = state.playerVideo;
-  if (!video || !window.confirm(`¿Eliminar “${video.nombre}” de tu videoteca?`)) return;
+function deleteVideo(video) {
+  if (!video || !confirm(`¿Seguro que quieres eliminar "${video.nombre}" de tu videoteca?`)) return;
 
-  state.videos = state.videos.filter((item) => item.key !== video.key);
-  delete state.overrides[video.key];
+  const link = video.link.trim();
+  const deletedKeys = state.videos
+    .filter((item) => item.link.trim() === link)
+    .map((item) => item.key);
+  state.videos = state.videos.filter((item) => item.link.trim() !== link);
+  deletedKeys.forEach((key) => delete state.overrides[key]);
   saveOverrides();
   render();
   closePlayer();
-  sendSheetMutation({
-    action: "delete_video",
-    link: video.link,
-    nombre: video.nombre
-  }, "✓ Eliminación enviada a Google Sheets", "Eliminación aplicada localmente; no se pudo enviar a Google Sheets.");
+  fetch(APPS_SCRIPT_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      action: "delete_video",
+      link
+    })
+  })
+    .then(() => showToast("🗑️ Video eliminado de Google Sheets"))
+    .catch((error) => {
+      console.error("No se pudo eliminar el video de Google Sheets:", error);
+      showToast("Error de conexión al eliminar", true);
+    });
 }
 
 async function fetchVideos() {
@@ -1214,7 +1226,7 @@ elements.playerShare.addEventListener("click", () => {
 elements.playerEdit.addEventListener("click", () => {
   if (state.playerVideo) openAddVideoModal(elements.playerEdit, state.playerVideo);
 });
-elements.playerDelete.addEventListener("click", deleteCurrentVideo);
+elements.playerDelete.addEventListener("click", () => deleteVideo(state.playerVideo));
 elements.heroPlay.addEventListener("click", (event) => {
   event.preventDefault();
   if (state.featuredVideo) openVideoModal(state.featuredVideo, event.currentTarget);
