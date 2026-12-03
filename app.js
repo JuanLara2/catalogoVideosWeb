@@ -1,5 +1,5 @@
 const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1hGf1dxYecCIR9I4CZqUXKoLzqqBV1sxwCVMqDryn2RQ/gviz/tq?tqx=out:csv&sheet=Videos";
-const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyuDnDs15UOyeE7opFSodeVB8zcDwf4DTkkxQNhxrH54dUMEiH4bfKAvIbQNEcgAVjt2A/exec";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx3ahePUT2J5vSfHXG64JppqFOiOQsbqgS17X30JhD9lS2kiwj-UQkysND4XAAsFGtBng/exec";
 const STORAGE_KEY = "mi-videoteca-baile-status-overrides-v1";
 const THUMBNAIL_CACHE_KEY = "mi-videoteca-baile-thumbnail-cache-v1";
 const TIKTOK_ID_CACHE_KEY = "mi-videoteca-baile-tiktok-id-cache-v1";
@@ -1065,8 +1065,9 @@ async function pasteVideoLink() {
   }
 }
 
-function handleAddVideoSubmit(event) {
+async function handleAddVideoSubmit(event) {
   event.preventDefault();
+  if (elements.addVideoSubmit.disabled) return;
   const nombre = elements.videoName.value.trim();
   const link = validateVideoUrl(elements.videoLink.value.trim());
   const categoria = elements.videoCategory.value.trim();
@@ -1099,6 +1100,31 @@ function handleAddVideoSubmit(event) {
     return;
   }
 
+  elements.addVideoSubmit.disabled = true;
+  try {
+    const response = await fetch(APPS_SCRIPT_URL, {
+      method: "POST",
+      mode: "cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "create_video",
+        nombre: nombre.trim(),
+        link: link.trim(),
+        estado: estado || "Por ver",
+        categoria: categoria.trim() || "Tango"
+      })
+    });
+    if (!response.ok) throw new Error(`Google Apps Script respondió con estado ${response.status}.`);
+    const result = await response.json();
+    if (result.ok !== true) throw new Error(result.error || "Google Sheets rechazó el video.");
+  } catch (error) {
+    console.error("No se pudo agregar el video a Google Sheets:", error);
+    showToast(`No se pudo guardar en Google Sheets: ${error.message}`, true);
+    return;
+  } finally {
+    elements.addVideoSubmit.disabled = false;
+  }
+
   const video = { nombre, link, estado, categoria, miniatura: "" };
   video.key = makeVideoKey(video);
   state.videos.unshift(video);
@@ -1113,21 +1139,7 @@ function handleAddVideoSubmit(event) {
   closeAddVideoModal();
   elements.addVideoForm.reset();
   setInitialVideoStatus("Por ver");
-
-  fetch(APPS_SCRIPT_URL, {
-    method: "POST",
-    mode: "no-cors",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({
-      action: "create_video",
-      nombre: nombre.trim(),
-      link: link.trim(),
-      estado: estado || "Por ver",
-      categoria: categoria.trim() || "Tango"
-    })
-  })
-    .then(() => showToast("✓ Video guardado en Google Sheets"))
-    .catch(() => showToast("Error de conexión al guardar"));
+  showToast("✓ Video guardado en Google Sheets");
 }
 
 elements.search.addEventListener("input", () => {
