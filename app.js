@@ -1,8 +1,10 @@
 const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1hGf1dxYecCIR9I4CZqUXKoLzqqBV1sxwCVMqDryn2RQ/gviz/tq?tqx=out:csv&sheet=Videos";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyuDnDs15UOyeE7opFSodeVB8zcDwf4DTkkxQNhxrH54dUMEiH4bfKAvIbQNEcgAVjt2A/exec";
 const STORAGE_KEY = "mi-videoteca-baile-status-overrides-v1";
 const THUMBNAIL_CACHE_KEY = "mi-videoteca-baile-thumbnail-cache-v1";
 const TIKTOK_ID_CACHE_KEY = "mi-videoteca-baile-tiktok-id-cache-v1";
 const STATUSES = ["Por ver", "Visto", "Aprendido"];
+const MODAL_CLOSE_DELAY = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 340;
 
 const SAMPLE_VIDEOS = [
   { nombre: "Caminata y cambio de peso", link: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", estado: "Por ver", categoria: "Tango" },
@@ -22,6 +24,9 @@ const state = {
   featuredVideo: null,
   playerVideo: null,
   modalReturnFocus: null,
+  addModalReturnFocus: null,
+  playerCloseTimer: null,
+  addModalCloseTimer: null,
   toastTimer: null
 };
 
@@ -60,6 +65,23 @@ const elements = {
   playerIframe: document.querySelector("#player-iframe"),
   playerMessage: document.querySelector("#player-message"),
   playerStatusButtons: document.querySelector("#player-status-buttons"),
+  mirrorToggle: document.querySelector("#mirror-toggle"),
+  mobileHome: document.querySelector("#mobile-home"),
+  mobilePending: document.querySelector("#mobile-pending"),
+  mobileSearch: document.querySelector("#mobile-search"),
+  mobileAdd: document.querySelector("#mobile-add"),
+  desktopAdd: document.querySelector("#desktop-add"),
+  addModal: document.querySelector("#add-video-modal"),
+  addModalClose: document.querySelector("#add-video-close"),
+  addModalBackdrop: document.querySelector("#add-video-backdrop"),
+  addVideoForm: document.querySelector("#add-video-form"),
+  videoLink: document.querySelector("#video-link"),
+  pasteVideoLink: document.querySelector("#paste-video-link"),
+  videoName: document.querySelector("#video-name"),
+  videoCategory: document.querySelector("#video-category"),
+  videoCategories: document.querySelector("#video-categories"),
+  videoStatus: document.querySelector("#video-initial-status"),
+  videoStatusOptions: document.querySelector("#add-video-status-options"),
   toast: document.querySelector("#toast"),
   dataNote: document.querySelector("#data-note")
 };
@@ -223,6 +245,11 @@ function makeVideoKey(video) {
 
 function effectiveStatus(video) {
   return state.overrides[video.key] || video.estado;
+}
+
+function nextVideoStatus(status) {
+  const index = STATUSES.indexOf(status);
+  return STATUSES[(index + 1 + STATUSES.length) % STATUSES.length];
 }
 
 function validateVideoUrl(value) {
@@ -426,6 +453,16 @@ function createCard(video) {
   const platform = platformInfo(video.link);
   const status = effectiveStatus(video);
   const card = createElement("article", "video-card");
+  card.tabIndex = link ? 0 : -1;
+  card.setAttribute("aria-label", `Abrir video: ${video.nombre}`);
+  if (link) {
+    card.addEventListener("click", () => openVideoModal(video, card));
+    card.addEventListener("keydown", (event) => {
+      if (event.target !== card || !["Enter", " "].includes(event.key)) return;
+      event.preventDefault();
+      openVideoModal(video, card);
+    });
+  }
   const visual = createElement("div", `card-visual platform-${platform.className}`);
 
   const visualSymbol = createElement("span", "visual-symbol");
@@ -455,10 +492,14 @@ function createCard(video) {
   watchLink.innerHTML = ICONS.play;
   if (!link) {
     watchLink.setAttribute("aria-disabled", "true");
-    watchLink.addEventListener("click", (event) => event.preventDefault());
+    watchLink.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
   } else {
     watchLink.addEventListener("click", (event) => {
       event.preventDefault();
+      event.stopPropagation();
       openVideoModal(video, event.currentTarget);
     });
   }
@@ -469,7 +510,10 @@ function createCard(video) {
   copyButton.setAttribute("aria-label", "Copiar enlace del video");
   copyButton.title = "Copiar enlace";
   copyButton.innerHTML = ICONS.copy;
-  copyButton.addEventListener("click", () => copyLink(video.link));
+  copyButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    copyLink(video.link);
+  });
 
   const quickState = createElement("div", "quick-state");
   quickState.setAttribute("role", "group");
@@ -481,9 +525,22 @@ function createCard(video) {
     stateButton.setAttribute("aria-label", `Marcar como ${item}`);
     stateButton.title = item;
     stateButton.setAttribute("aria-pressed", String(status === item));
-    stateButton.addEventListener("click", () => setVideoStatus(video, item));
+    stateButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      updateVideoStatus(video, item);
+    });
     quickState.append(stateButton);
   });
+  const next = nextVideoStatus(status);
+  const cycleButton = createElement("button", "quick-cycle", `${stateLetters[status]} ›`);
+  cycleButton.type = "button";
+  cycleButton.setAttribute("aria-label", `Cambiar estado a ${next}`);
+  cycleButton.title = `Cambiar estado a ${next}`;
+  cycleButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    updateVideoStatus(video, next);
+  });
+  quickState.append(cycleButton);
   details.append(watchLink, quickState, copyButton);
   card.append(visual, details);
 
@@ -594,10 +651,10 @@ function renderHero() {
   elements.heroSecondary.hidden = false;
   if (status === "Por ver") {
     elements.heroSecondary.textContent = "✓  Marcar como Visto";
-    elements.heroSecondary.onclick = () => setVideoStatus(featured, "Visto");
+    elements.heroSecondary.onclick = () => updateVideoStatus(featured, "Visto");
   } else if (status === "Visto") {
     elements.heroSecondary.textContent = "✓  Marcar como Aprendido";
-    elements.heroSecondary.onclick = () => setVideoStatus(featured, "Aprendido");
+    elements.heroSecondary.onclick = () => updateVideoStatus(featured, "Aprendido");
   } else {
     elements.heroSecondary.textContent = "Copiar link";
     elements.heroSecondary.onclick = () => copyLink(featured.link);
@@ -674,6 +731,22 @@ function render() {
   elements.searchResults.hidden = !isFiltering;
   if (isFiltering) renderGrid(filtered);
   else renderRails();
+  updateMobileNavigation();
+}
+
+function updateMobileNavigation() {
+  const isHome = state.status === "Todos" && state.category === "Todas" && !state.search.trim();
+  const isPending = state.status === "Por ver" && state.category === "Todas" && !state.search.trim();
+  const isSearching = state.search.trim() !== "";
+  [
+    [elements.mobileHome, isHome],
+    [elements.mobilePending, isPending],
+    [elements.mobileSearch, isSearching],
+    [elements.mobileAdd, elements.addModal.classList.contains("is-open")]
+  ].forEach(([button, active]) => {
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-current", active ? "page" : "false");
+  });
 }
 
 function renderPlayerStatusButtons(video) {
@@ -683,7 +756,7 @@ function renderPlayerStatusButtons(video) {
     const button = createElement("button", "", item);
     button.type = "button";
     button.setAttribute("aria-pressed", String(status === item));
-    button.addEventListener("click", () => setVideoStatus(video, item));
+    button.addEventListener("click", () => updateVideoStatus(video, item));
     elements.playerStatusButtons.append(button);
   });
 }
@@ -697,6 +770,7 @@ function updatePlayerStatusButtons(video) {
 }
 
 async function openVideoModal(video, returnFocus = document.activeElement) {
+  closeAddVideoModal();
   const link = validateVideoUrl(video.link);
   const embed = getEmbedConfig(link);
   const cachedId = tiktokVideoIdCache[video.link];
@@ -713,6 +787,7 @@ async function openVideoModal(video, returnFocus = document.activeElement) {
   elements.playerFrame.classList.toggle("is-vertical", embed.orientation === "vertical");
   elements.playerMessage.textContent = embed.message;
   elements.playerMessage.hidden = Boolean(embed.src);
+  setMirrorMode(false);
   if (embed.src) {
     elements.playerIframe.title = `Video: ${video.nombre}`;
     elements.playerIframe.src = embed.src;
@@ -721,7 +796,13 @@ async function openVideoModal(video, returnFocus = document.activeElement) {
     elements.playerIframe.title = "Video no disponible para reproducción incrustada";
   }
   renderPlayerStatusButtons(video);
+  clearTimeout(state.playerCloseTimer);
+  elements.playerModal.inert = false;
   elements.playerModal.hidden = false;
+  if (!elements.playerModal.classList.contains("is-open")) {
+    void elements.playerModal.offsetWidth;
+    elements.playerModal.classList.add("is-open");
+  }
   document.body.classList.add("modal-open");
   elements.playerClose.focus();
 
@@ -754,21 +835,41 @@ function closePlayer() {
   if (elements.playerModal.hidden) return;
   elements.playerIframe.removeAttribute("src");
   elements.playerMessage.hidden = true;
-  elements.playerModal.hidden = true;
-  document.body.classList.remove("modal-open");
+  setMirrorMode(false);
+  elements.playerModal.classList.remove("is-open");
+  elements.playerModal.inert = true;
   state.playerVideo = null;
+  clearTimeout(state.playerCloseTimer);
+  state.playerCloseTimer = setTimeout(() => {
+    if (elements.playerModal.classList.contains("is-open")) return;
+    elements.playerModal.hidden = true;
+    document.body.classList.remove("modal-open");
+  }, MODAL_CLOSE_DELAY);
   const returnFocus = state.modalReturnFocus;
   state.modalReturnFocus = null;
   if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === "function") returnFocus.focus();
   else elements.heroPlay.focus();
 }
 
-function setVideoStatus(video, status) {
-  state.overrides[video.key] = status;
+function updateVideoStatus(video, newStatus) {
+  state.overrides[video.key] = newStatus;
   saveOverrides();
   render();
   if (state.playerVideo && state.playerVideo.key === video.key) updatePlayerStatusButtons(video);
-  showToast(`Estado actualizado a “${status}” en este dispositivo.`);
+  fetch(APPS_SCRIPT_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      link: video.link,
+      estado: newStatus
+    })
+  })
+    .then(() => showToast("✓ Estado enviado a Google Sheets"))
+    .catch((error) => {
+      console.error("No se pudo enviar el estado a Google Sheets:", error);
+      showToast("Estado guardado localmente; no se pudo enviar a Google Sheets.", true);
+    });
 }
 
 async function fetchVideos() {
@@ -826,6 +927,150 @@ function showToast(message, isError = false) {
   state.toastTimer = setTimeout(() => elements.toast.classList.remove("is-visible"), 2800);
 }
 
+function setMirrorMode(enabled) {
+  elements.playerFrame.classList.toggle("is-mirrored", enabled);
+  elements.mirrorToggle.setAttribute("aria-pressed", String(enabled));
+}
+
+function setInitialVideoStatus(status) {
+  elements.videoStatus.value = status;
+  elements.videoStatusOptions.querySelectorAll("button").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.initialStatus === status));
+  });
+}
+
+function renderVideoCategoryOptions() {
+  const categories = new Set([
+    "Tango",
+    "Milonga",
+    "Bachata",
+    "Salsa",
+    "Musicalidad",
+    ...state.videos.map((video) => video.categoria)
+  ]);
+  elements.videoCategories.replaceChildren(...[...categories].filter(Boolean).map((category) => {
+    const option = document.createElement("option");
+    option.value = category;
+    return option;
+  }));
+}
+
+function openAddVideoModal(returnFocus = document.activeElement) {
+  clearTimeout(state.addModalCloseTimer);
+  state.addModalReturnFocus = returnFocus;
+  elements.addVideoForm.reset();
+  setInitialVideoStatus("Por ver");
+  renderVideoCategoryOptions();
+  const wasHidden = elements.addModal.hidden;
+  elements.addModal.inert = false;
+  elements.addModal.hidden = false;
+  if (wasHidden) void elements.addModal.offsetWidth;
+  elements.addModal.classList.add("is-open");
+  elements.desktopAdd.setAttribute("aria-expanded", "true");
+  elements.mobileAdd.setAttribute("aria-expanded", "true");
+  updateMobileNavigation();
+  elements.videoLink.focus();
+}
+
+function closeAddVideoModal() {
+  if (elements.addModal.hidden || !elements.addModal.classList.contains("is-open")) return;
+  elements.addModal.classList.remove("is-open");
+  elements.addModal.inert = true;
+  elements.desktopAdd.setAttribute("aria-expanded", "false");
+  elements.mobileAdd.setAttribute("aria-expanded", "false");
+  clearTimeout(state.addModalCloseTimer);
+  state.addModalCloseTimer = setTimeout(() => {
+    if (elements.addModal.classList.contains("is-open")) return;
+    elements.addModal.hidden = true;
+  }, MODAL_CLOSE_DELAY);
+  updateMobileNavigation();
+  const returnFocus = state.addModalReturnFocus;
+  state.addModalReturnFocus = null;
+  if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === "function") returnFocus.focus();
+}
+
+async function pasteVideoLink() {
+  try {
+    const clipboardText = (await navigator.clipboard.readText()).trim();
+    if (!clipboardText) {
+      showToast("El portapapeles no contiene un enlace.", true);
+      return;
+    }
+    const link = validateVideoUrl(clipboardText);
+    if (!link) {
+      showToast("Copia un enlace http o https válido.", true);
+      return;
+    }
+    elements.videoLink.value = link;
+    showToast("Enlace pegado.");
+  } catch (error) {
+    console.error("No se pudo leer el portapapeles:", error);
+    showToast("No se pudo acceder al portapapeles. Permite el acceso desde el navegador.", true);
+  }
+}
+
+function handleAddVideoSubmit(event) {
+  event.preventDefault();
+  const nombre = elements.videoName.value.trim();
+  const link = validateVideoUrl(elements.videoLink.value.trim());
+  const categoria = elements.videoCategory.value.trim();
+  const estado = elements.videoStatus.value;
+
+  if (!nombre || !link) {
+    showToast("Completa un nombre y un enlace válido.", true);
+    if (!link) elements.videoLink.focus();
+    else elements.videoName.focus();
+    return;
+  }
+  if (!categoria) {
+    showToast("Elige o escribe una categoría.", true);
+    elements.videoCategory.focus();
+    return;
+  }
+  if (!STATUSES.includes(estado)) {
+    showToast("Elige un estado válido.", true);
+    return;
+  }
+  if (state.videos.some((video) => validateVideoUrl(video.link) === link)) {
+    showToast("Ese enlace ya está en tu videoteca.", true);
+    elements.videoLink.focus();
+    return;
+  }
+
+  const video = { nombre, link, estado, categoria, miniatura: "" };
+  video.key = makeVideoKey(video);
+  state.videos.unshift(video);
+  state.category = "Todas";
+  state.status = "Todos";
+  state.search = "";
+  elements.search.value = "";
+  elements.searchControl.classList.remove("is-open");
+  elements.searchToggle.setAttribute("aria-expanded", "false");
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  closeAddVideoModal();
+  elements.addVideoForm.reset();
+  setInitialVideoStatus("Por ver");
+
+  fetch(APPS_SCRIPT_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      action: "create_video",
+      nombre,
+      link,
+      estado,
+      categoria
+    })
+  })
+    .then(() => showToast("✓ Video enviado a Google Sheets"))
+    .catch((error) => {
+      console.error("No se pudo agregar el video a Google Sheets:", error);
+      showToast("Agregado localmente (revisa tu conexión).", true);
+    });
+}
+
 elements.search.addEventListener("input", () => {
   state.search = elements.search.value;
   render();
@@ -850,6 +1095,48 @@ elements.search.addEventListener("keydown", (event) => {
 });
 
 elements.syncButton.addEventListener("click", () => loadVideos({ clearLocalChanges: true }));
+elements.mobileHome.addEventListener("click", () => {
+  state.category = "Todas";
+  state.status = "Todos";
+  state.search = "";
+  elements.search.value = "";
+  elements.searchControl.classList.remove("is-open");
+  elements.searchToggle.setAttribute("aria-expanded", "false");
+  closeAddVideoModal();
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+elements.mobilePending.addEventListener("click", () => {
+  state.category = "Todas";
+  state.status = "Por ver";
+  state.search = "";
+  elements.search.value = "";
+  elements.searchControl.classList.remove("is-open");
+  elements.searchToggle.setAttribute("aria-expanded", "false");
+  closeAddVideoModal();
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+elements.mobileSearch.addEventListener("click", () => {
+  closeAddVideoModal();
+  elements.searchControl.classList.add("is-open");
+  elements.searchToggle.setAttribute("aria-expanded", "true");
+  elements.search.focus();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+elements.desktopAdd.addEventListener("click", () => openAddVideoModal(elements.desktopAdd));
+elements.mobileAdd.addEventListener("click", () => openAddVideoModal(elements.mobileAdd));
+elements.pasteVideoLink.addEventListener("click", pasteVideoLink);
+elements.addVideoForm.addEventListener("submit", handleAddVideoSubmit);
+elements.videoStatusOptions.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-initial-status]");
+  if (button) setInitialVideoStatus(button.dataset.initialStatus);
+});
+elements.addModalClose.addEventListener("click", closeAddVideoModal);
+elements.addModalBackdrop.addEventListener("click", closeAddVideoModal);
+elements.mirrorToggle.addEventListener("click", () => {
+  setMirrorMode(elements.mirrorToggle.getAttribute("aria-pressed") !== "true");
+});
 elements.heroPlay.addEventListener("click", (event) => {
   event.preventDefault();
   if (state.featuredVideo) openVideoModal(state.featuredVideo, event.currentTarget);
@@ -867,12 +1154,13 @@ document.querySelector("#home-link").addEventListener("click", (event) => {
   elements.search.value = "";
   elements.searchControl.classList.remove("is-open");
   elements.searchToggle.setAttribute("aria-expanded", "false");
+  closeAddVideoModal();
   render();
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
 
 document.addEventListener("keydown", (event) => {
-  if (!elements.playerModal.hidden) {
+  if (!elements.playerModal.hidden && elements.playerModal.classList.contains("is-open")) {
     if (event.key === "Escape") {
       event.preventDefault();
       closePlayer();
@@ -881,9 +1169,32 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Tab") {
       const focusable = [
         elements.playerClose,
+        elements.mirrorToggle,
         ...elements.playerStatusButtons.querySelectorAll("button"),
         ...(elements.playerSource.hidden ? [] : [elements.playerSource])
       ].filter((element) => !element.disabled && !element.hidden);
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    return;
+  }
+  if (!elements.addModal.hidden && elements.addModal.classList.contains("is-open")) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeAddVideoModal();
+      return;
+    }
+    if (event.key === "Tab") {
+      const focusable = [...elements.addModal.querySelectorAll(
+        'button:not([disabled]), input:not([type="hidden"]):not([disabled]), a[href]'
+      )].filter((element) => !element.hidden);
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -909,4 +1220,24 @@ window.addEventListener("scroll", () => {
 }, { passive: true });
 
 render();
-loadVideos();
+
+async function startApplication() {
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    try {
+      await navigator.serviceWorker.register("./sw.js");
+      let readyTimeout;
+      await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((resolve) => {
+          readyTimeout = setTimeout(resolve, 4000);
+        })
+      ]);
+      clearTimeout(readyTimeout);
+    } catch (error) {
+      console.warn("No se pudo registrar la aplicación offline:", error);
+    }
+  }
+  await loadVideos();
+}
+
+startApplication();
