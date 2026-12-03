@@ -1,0 +1,912 @@
+const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1hGf1dxYecCIR9I4CZqUXKoLzqqBV1sxwCVMqDryn2RQ/gviz/tq?tqx=out:csv&sheet=Videos";
+const STORAGE_KEY = "mi-videoteca-baile-status-overrides-v1";
+const THUMBNAIL_CACHE_KEY = "mi-videoteca-baile-thumbnail-cache-v1";
+const TIKTOK_ID_CACHE_KEY = "mi-videoteca-baile-tiktok-id-cache-v1";
+const STATUSES = ["Por ver", "Visto", "Aprendido"];
+
+const SAMPLE_VIDEOS = [
+  { nombre: "Caminata y cambio de peso", link: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", estado: "Por ver", categoria: "Tango" },
+  { nombre: "Ocho cortado: musicalidad y pausa", link: "https://www.instagram.com/reel/C0Example/", estado: "Visto", categoria: "Tango" },
+  { nombre: "Giro básico para pista social", link: "https://www.tiktok.com/@baile/video/1234567890", estado: "Aprendido", categoria: "Bachata" },
+  { nombre: "Milonga con traspié", link: "https://youtu.be/dQw4w9WgXcQ", estado: "Por ver", categoria: "Milonga" },
+  { nombre: "Escucha el compás de la orquesta", link: "https://www.youtube.com/shorts/dQw4w9WgXcQ", estado: "Visto", categoria: "Musicalidad" },
+  { nombre: "Secuencia de salsa en pareja", link: "https://example.com/video", estado: "Por ver", categoria: "Salsa" }
+];
+
+const state = {
+  videos: [],
+  overrides: readOverrides(),
+  category: "Todas",
+  status: "Todos",
+  search: "",
+  featuredVideo: null,
+  playerVideo: null,
+  modalReturnFocus: null,
+  toastTimer: null
+};
+
+const thumbnailCache = readThumbnailCache();
+const thumbnailRequests = new Map();
+const tiktokVideoIdCache = readTikTokVideoIdCache();
+const tiktokOEmbedRequests = new Map();
+
+const elements = {
+  grid: document.querySelector("#video-grid"),
+  rows: document.querySelector("#catalog-rows"),
+  searchResults: document.querySelector("#search-results"),
+  categoryFilters: document.querySelector("#category-filters"),
+  statusFilters: document.querySelector("#status-filters"),
+  search: document.querySelector("#search-input"),
+  searchControl: document.querySelector("#search-control"),
+  searchToggle: document.querySelector("#search-toggle"),
+  syncButton: document.querySelector("#sync-button"),
+  resultsTitle: document.querySelector("#results-title"),
+  resultsCount: document.querySelector("#results-count"),
+  heroImage: document.querySelector("#hero-image"),
+  heroCategory: document.querySelector("#hero-category"),
+  heroTitle: document.querySelector("#hero-title"),
+  heroDescription: document.querySelector("#hero-description"),
+  heroState: document.querySelector("#hero-state"),
+  heroPlatform: document.querySelector("#hero-platform"),
+  heroPlay: document.querySelector("#hero-play"),
+  heroSecondary: document.querySelector("#hero-secondary"),
+  playerModal: document.querySelector("#player-modal"),
+  playerBackdrop: document.querySelector("#player-backdrop"),
+  playerClose: document.querySelector("#player-close"),
+  playerTitle: document.querySelector("#player-title"),
+  playerCategory: document.querySelector("#player-category"),
+  playerSource: document.querySelector("#player-source"),
+  playerFrame: document.querySelector("#player-frame"),
+  playerIframe: document.querySelector("#player-iframe"),
+  playerMessage: document.querySelector("#player-message"),
+  playerStatusButtons: document.querySelector("#player-status-buttons"),
+  toast: document.querySelector("#toast"),
+  dataNote: document.querySelector("#data-note")
+};
+
+const ICONS = {
+  instagram: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"></rect><circle cx="12" cy="12" r="4"></circle><circle cx="17.7" cy="6.5" r=".8" fill="currentColor" stroke="none"></circle></svg>',
+  tiktok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v11.2a4.3 4.3 0 1 1-3.5-4.2"></path><path d="M14 3c.4 3.1 2.2 5 5.3 5.4"></path></svg>',
+  youtube: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"></rect><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"></path></svg>',
+  generic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"></path><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 19.2l1.7-1.7"></path></svg>',
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6z"></path></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></svg>',
+  dance: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM8 20l2-5-3-3 2-4 4 2 3-2 2 2-4 4-2-1-1 3 3 4"></path><path d="m5 7 2 1m11 1 2 1"></path></svg>'
+};
+
+function readOverrides() {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    const parsed = stored ? JSON.parse(stored) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (error) {
+    console.error("No se pudieron leer los cambios locales:", error);
+    return {};
+  }
+}
+
+function saveOverrides() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.overrides));
+  } catch (error) {
+    console.error("No se pudieron guardar los cambios locales:", error);
+    showToast("No se pudo guardar el cambio en este dispositivo.", true);
+  }
+}
+
+function readThumbnailCache() {
+  try {
+    const stored = localStorage.getItem(THUMBNAIL_CACHE_KEY);
+    const parsed = stored ? JSON.parse(stored) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (error) {
+    console.warn("No se pudo leer la caché local de miniaturas:", error);
+    return {};
+  }
+}
+
+function readTikTokVideoIdCache() {
+  try {
+    const stored = localStorage.getItem(TIKTOK_ID_CACHE_KEY);
+    const parsed = stored ? JSON.parse(stored) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (error) {
+    console.warn("No se pudo leer la caché local de IDs de TikTok:", error);
+    return {};
+  }
+}
+
+function saveTikTokVideoId(link, videoId) {
+  if (!/^\d{15,22}$/.test(videoId)) return;
+  tiktokVideoIdCache[link] = videoId;
+  try {
+    localStorage.setItem(TIKTOK_ID_CACHE_KEY, JSON.stringify(tiktokVideoIdCache));
+  } catch (error) {
+    console.warn("No se pudo guardar la caché local de IDs de TikTok:", error);
+  }
+}
+
+function saveThumbnailCache() {
+  try {
+    localStorage.setItem(THUMBNAIL_CACHE_KEY, JSON.stringify(thumbnailCache));
+  } catch (error) {
+    console.warn("No se pudo guardar la caché local de miniaturas:", error);
+  }
+}
+
+function normalizeThumbnailUrl(value) {
+  if (!value || typeof value !== "string") return "";
+  try {
+    const url = new URL(value.trim());
+    if (!["http:", "https:"].includes(url.protocol)) return "";
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "drive.google.com") {
+      const pathMatch = url.pathname.match(/^\/file\/d\/([^/]+)/);
+      const fileId = pathMatch ? pathMatch[1] : url.searchParams.get("id");
+      if (fileId && /^[A-Za-z0-9_-]+$/.test(fileId)) {
+        return `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}`;
+      }
+    }
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let value = "";
+  let quoted = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (quoted) {
+      if (char === '"' && text[i + 1] === '"') {
+        value += '"';
+        i += 1;
+      } else if (char === '"') {
+        quoted = false;
+      } else {
+        value += char;
+      }
+    } else if (char === '"' && value.length === 0) {
+      quoted = true;
+    } else if (char === ",") {
+      row.push(value.trim());
+      value = "";
+    } else if (char === "\n" || char === "\r") {
+      row.push(value.trim());
+      value = "";
+      if (row.some((cell) => cell !== "")) rows.push(row);
+      row = [];
+      if (char === "\r" && text[i + 1] === "\n") i += 1;
+    } else {
+      value += char;
+    }
+  }
+
+  if (quoted) throw new Error("El CSV contiene una comilla sin cerrar.");
+  if (value.length > 0 || row.length > 0) {
+    row.push(value.trim());
+    if (row.some((cell) => cell !== "")) rows.push(row);
+  }
+  if (rows.length < 2) throw new Error("La hoja no contiene filas de videos.");
+
+  const headers = rows[0].map((header) => header.replace(/^\uFEFF/, "").trim().toLowerCase());
+  const columns = ["nombre", "link", "estado", "categoria"];
+  const indices = Object.fromEntries(columns.map((column) => [column, headers.indexOf(column)]));
+  indices.miniatura = headers.indexOf("miniatura");
+  const missing = columns.filter((column) => indices[column] === -1);
+  if (missing.length) throw new Error(`Faltan columnas requeridas: ${missing.join(", ")}.`);
+
+  return rows.slice(1)
+    .map((cells) => ({
+      nombre: (cells[indices.nombre] || "").trim(),
+      link: (cells[indices.link] || "").trim(),
+      estado: normalizeStatus((cells[indices.estado] || "").trim()),
+      categoria: (cells[indices.categoria] || "").trim() || "Sin categoría",
+      miniatura: indices.miniatura === -1 ? "" : (cells[indices.miniatura] || "").trim()
+    }))
+    .filter((video) => video.nombre && video.link)
+    .map((video) => ({ ...video, key: makeVideoKey(video) }));
+}
+
+function normalizeStatus(status) {
+  const normalized = status.trim().toLocaleLowerCase("es");
+  return STATUSES.find((item) => item.toLocaleLowerCase("es") === normalized) || "Por ver";
+}
+
+function makeVideoKey(video) {
+  return `${video.link}\u0000${video.nombre}`;
+}
+
+function effectiveStatus(video) {
+  return state.overrides[video.key] || video.estado;
+}
+
+function validateVideoUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function platformInfo(link) {
+  let hostname = "";
+  try {
+    hostname = new URL(link).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return { name: "Enlace", className: "generic", icon: ICONS.generic };
+  }
+  if (hostname === "instagram.com" || hostname.endsWith(".instagram.com")) return { name: "Instagram", className: "instagram", icon: ICONS.instagram };
+  if (hostname === "tiktok.com" || hostname.endsWith(".tiktok.com")) return { name: "TikTok", className: "tiktok", icon: ICONS.tiktok };
+  if (hostname === "youtube.com" || hostname.endsWith(".youtube.com") || hostname === "youtu.be") return { name: "YouTube", className: "youtube", icon: ICONS.youtube };
+  return { name: "Enlace", className: "generic", icon: ICONS.generic };
+}
+
+function youtubeVideoId(link) {
+  try {
+    const url = new URL(link);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "youtu.be") return url.pathname.split("/").filter(Boolean)[0] || "";
+    if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+      if (url.pathname === "/watch") return url.searchParams.get("v") || "";
+      const match = url.pathname.match(/^\/(?:shorts|embed|live)\/([^/?]+)/);
+      return match ? match[1] : "";
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+function extractTikTokVideoId(value) {
+  const match = String(value).match(/\/(?:video|photo|v)\/(\d{15,22})/);
+  return match ? match[1] : "";
+}
+
+function extractTikTokIdFromOEmbed(data) {
+  const productId = String(data.embed_product_id || "");
+  if (/^\d{15,22}$/.test(productId)) return productId;
+
+  const html = String(data.html || "");
+  const dataId = html.match(/\bdata-video-id\s*=\s*["'](\d{15,22})["']/i);
+  if (dataId) return dataId[1];
+  return extractTikTokVideoId(html);
+}
+
+function fetchTikTokOEmbed(link) {
+  if (tiktokOEmbedRequests.has(link)) return tiktokOEmbedRequests.get(link);
+  const request = fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(link)}`)
+    .then((response) => {
+      if (!response.ok) throw new Error(`TikTok oEmbed respondió con estado ${response.status}.`);
+      return response.json();
+    })
+    .finally(() => tiktokOEmbedRequests.delete(link));
+  tiktokOEmbedRequests.set(link, request);
+  return request;
+}
+
+async function resolveTikTokVideoId(video) {
+  const cachedId = tiktokVideoIdCache[video.link];
+  if (cachedId && /^\d{15,22}$/.test(cachedId)) return cachedId;
+
+  const data = await fetchTikTokOEmbed(video.link);
+  const resolvedId = extractTikTokIdFromOEmbed(data);
+  if (resolvedId) saveTikTokVideoId(video.link, resolvedId);
+  return resolvedId;
+}
+
+async function resolveThumbnail(video) {
+  const sheetThumbnail = normalizeThumbnailUrl(video.miniatura);
+  if (sheetThumbnail) return sheetThumbnail;
+
+  const videoId = youtubeVideoId(video.link);
+  if (videoId && /^[\w-]+$/.test(videoId) && platformInfo(video.link).className === "youtube") {
+    return `https://img.youtube.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
+  }
+
+  if (platformInfo(video.link).className !== "tiktok") return "";
+  const cachedThumbnail = normalizeThumbnailUrl(thumbnailCache[video.link]);
+  if (cachedThumbnail) return cachedThumbnail;
+  if (thumbnailRequests.has(video.link)) return thumbnailRequests.get(video.link);
+
+  const request = fetchTikTokOEmbed(video.link)
+    .then((data) => {
+      const resolvedId = extractTikTokIdFromOEmbed(data);
+      if (resolvedId) saveTikTokVideoId(video.link, resolvedId);
+      const thumbnail = normalizeThumbnailUrl(data.thumbnail_url);
+      if (thumbnail) {
+        thumbnailCache[video.link] = thumbnail;
+        saveThumbnailCache();
+      }
+      return thumbnail;
+    })
+    .catch((error) => {
+      console.warn("No se pudo resolver la miniatura de TikTok:", error);
+      return "";
+    })
+    .finally(() => thumbnailRequests.delete(video.link));
+  thumbnailRequests.set(video.link, request);
+  return request;
+}
+
+function getEmbedConfig(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return { src: "", platform: "generic", orientation: "horizontal", message: "Este enlace no tiene un formato válido para reproducirse aquí." };
+  }
+  if (!["http:", "https:"].includes(url.protocol)) {
+    return { src: "", platform: "generic", orientation: "horizontal", message: "Este enlace no tiene un formato válido para reproducirse aquí." };
+  }
+
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  const youtubeHost = host === "youtube.com" || host.endsWith(".youtube.com") || host === "youtu.be";
+  if (youtubeHost) {
+    const isShort = /^\/shorts\//i.test(url.pathname);
+    const id = youtubeVideoId(url);
+    if (id && /^[\w-]+$/.test(id)) {
+      return {
+        src: `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0`,
+        platform: "youtube",
+        orientation: isShort ? "vertical" : "horizontal",
+        message: ""
+      };
+    }
+    return { src: "", platform: "youtube", orientation: "horizontal", message: "No pudimos identificar el video de YouTube en este enlace." };
+  }
+
+  if (host === "instagram.com" || host.endsWith(".instagram.com")) {
+    const match = url.pathname.match(/^\/(reel|p)\/([^/?#]+)/i);
+    if (match) {
+      const type = match[1].toLowerCase();
+      const code = match[2];
+      if (/^[A-Za-z0-9_-]+$/.test(code)) {
+        return {
+          src: `https://www.instagram.com/${type}/${encodeURIComponent(code)}/embed`,
+          platform: "instagram",
+          orientation: "vertical",
+          message: ""
+        };
+      }
+    }
+    return { src: "", platform: "instagram", orientation: "vertical", message: "Este enlace de Instagram no parece ser un Reel o una publicación compatible." };
+  }
+
+  if (host === "tiktok.com" || host.endsWith(".tiktok.com")) {
+    const videoId = extractTikTokVideoId(value);
+    if (videoId) {
+      return {
+        src: `https://www.tiktok.com/embed/v2/${videoId}`,
+        platform: "tiktok",
+        orientation: "vertical",
+        message: ""
+      };
+    }
+    return {
+      src: "",
+      platform: "tiktok",
+      orientation: "vertical",
+      message: "Cargando reproductor...",
+      needsTikTokResolution: true
+    };
+  }
+
+  if (host === "fb.watch" || host.endsWith(".fb.watch") || host === "facebook.com" || host.endsWith(".facebook.com")) {
+    return {
+      src: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url.href)}&show_text=false&autoplay=true`,
+      platform: "facebook",
+      orientation: "horizontal",
+      message: ""
+    };
+  }
+
+  return {
+    src: "",
+    platform: "generic",
+    orientation: "horizontal",
+    message: "Esta plataforma no ofrece un reproductor incrustado compatible. Puedes abrir el enlace original."
+  };
+}
+
+function createElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function createCard(video) {
+  const link = validateVideoUrl(video.link);
+  const platform = platformInfo(video.link);
+  const status = effectiveStatus(video);
+  const card = createElement("article", "video-card");
+  const visual = createElement("div", `card-visual platform-${platform.className}`);
+
+  const visualSymbol = createElement("span", "visual-symbol");
+  visualSymbol.innerHTML = platform.icon;
+  visual.append(visualSymbol);
+
+  const top = createElement("div", "card-top");
+  const platformBadge = createElement("span", "platform-badge");
+  platformBadge.innerHTML = platform.icon;
+  platformBadge.append(document.createTextNode(platform.name));
+  top.append(platformBadge, createElement("span", `state-badge state-${status.toLocaleLowerCase("es").replaceAll(" ", "-")}`, status));
+  visual.append(top);
+
+  const caption = createElement("div", "card-caption");
+  caption.append(
+    createElement("span", "category-label", video.categoria),
+    createElement("h3", "card-title", video.nombre)
+  );
+  visual.append(caption);
+
+  const details = createElement("div", "card-details");
+  const watchLink = createElement("a", "watch-link");
+  watchLink.className = "card-action play-action";
+  watchLink.setAttribute("aria-label", `Reproducir ${video.nombre}`);
+  watchLink.title = "Reproducir";
+  watchLink.href = link || "#";
+  watchLink.innerHTML = ICONS.play;
+  if (!link) {
+    watchLink.setAttribute("aria-disabled", "true");
+    watchLink.addEventListener("click", (event) => event.preventDefault());
+  } else {
+    watchLink.addEventListener("click", (event) => {
+      event.preventDefault();
+      openVideoModal(video, event.currentTarget);
+    });
+  }
+
+  const copyButton = createElement("button", "copy-button");
+  copyButton.className = "card-action copy-button";
+  copyButton.type = "button";
+  copyButton.setAttribute("aria-label", "Copiar enlace del video");
+  copyButton.title = "Copiar enlace";
+  copyButton.innerHTML = ICONS.copy;
+  copyButton.addEventListener("click", () => copyLink(video.link));
+
+  const quickState = createElement("div", "quick-state");
+  quickState.setAttribute("role", "group");
+  quickState.setAttribute("aria-label", `Cambiar estado de ${video.nombre}`);
+  const stateLetters = { "Por ver": "P", "Visto": "V", "Aprendido": "A" };
+  STATUSES.forEach((item) => {
+    const stateButton = createElement("button", status === item ? "is-current" : "", stateLetters[item]);
+    stateButton.type = "button";
+    stateButton.setAttribute("aria-label", `Marcar como ${item}`);
+    stateButton.title = item;
+    stateButton.setAttribute("aria-pressed", String(status === item));
+    stateButton.addEventListener("click", () => setVideoStatus(video, item));
+    quickState.append(stateButton);
+  });
+  details.append(watchLink, quickState, copyButton);
+  card.append(visual, details);
+
+  resolveThumbnail(video).then((thumbnailUrl) => {
+    if (!thumbnailUrl || !visual.isConnected) return;
+    const image = createElement("img", "thumbnail");
+    image.alt = "";
+    image.loading = "lazy";
+    image.decoding = "async";
+    image.addEventListener("error", () => {
+      image.remove();
+      visual.classList.remove("has-thumbnail");
+    }, { once: true });
+    visual.classList.add("has-thumbnail");
+    image.src = thumbnailUrl;
+    visual.prepend(image);
+  }).catch((error) => {
+    console.warn("No se pudo mostrar la miniatura del video:", error);
+  });
+
+  return card;
+}
+
+function currentBaseVideos() {
+  const query = state.search.trim().toLocaleLowerCase("es");
+  return state.videos.filter((video) => {
+    const matchesText = !query || video.nombre.toLocaleLowerCase("es").includes(query);
+    const matchesCategory = state.category === "Todas" || video.categoria === state.category;
+    return matchesText && matchesCategory;
+  });
+}
+
+function renderCategories() {
+  const categories = ["Todas", ...new Set(state.videos.map((video) => video.categoria).filter(Boolean).sort((a, b) => a.localeCompare(b, "es")))];
+  if (!categories.includes(state.category)) state.category = "Todas";
+  elements.categoryFilters.replaceChildren();
+  categories.forEach((category) => {
+    const button = createElement("button", "chip", category === "Todas" ? "Todos los géneros" : category);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(state.category === category));
+    button.addEventListener("click", () => {
+      state.category = category;
+      render();
+    });
+    elements.categoryFilters.append(button);
+  });
+}
+
+function renderStatusFilters(baseVideos) {
+  elements.statusFilters.replaceChildren();
+  const options = [{ value: "Todos", label: "Inicio" }, ...STATUSES.map((status) => ({ value: status, label: status }))];
+  options.forEach(({ value, label }) => {
+    const count = value === "Todos"
+      ? state.videos.length
+      : state.videos.filter((video) => effectiveStatus(video) === value).length;
+    const button = createElement("button", "status-filter");
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(state.status === value));
+    button.title = `${label}: ${count} videos`;
+    button.append(document.createTextNode(label));
+    const countElement = createElement("span", "filter-count", String(count));
+    button.append(countElement);
+    button.addEventListener("click", () => {
+      state.status = value;
+      render();
+    });
+    elements.statusFilters.append(button);
+  });
+}
+
+function renderHero() {
+  const featured = state.videos.find((video) => effectiveStatus(video) === "Por ver") || state.videos[0];
+  state.featuredVideo = featured || null;
+  if (!featured) {
+    elements.heroCategory.textContent = "TU PRÓXIMO PASO";
+    elements.heroTitle.textContent = "Prepara la pista";
+    elements.heroDescription.textContent = "Tus pasos favoritos, listos para volver a bailar.";
+    elements.heroState.textContent = "";
+    elements.heroPlatform.textContent = "";
+    elements.heroPlay.href = "#";
+    elements.heroPlay.setAttribute("aria-disabled", "true");
+    elements.heroImage.hidden = true;
+    elements.heroSecondary.hidden = true;
+    return;
+  }
+
+  const status = effectiveStatus(featured);
+  const videoId = youtubeVideoId(featured.link);
+  const link = validateVideoUrl(featured.link);
+  const platform = platformInfo(featured.link);
+  elements.heroCategory.textContent = featured.categoria;
+  elements.heroTitle.textContent = featured.nombre;
+  elements.heroDescription.textContent = `${featured.categoria} · ${platform.name} · ${status}`;
+  elements.heroState.textContent = status;
+  elements.heroState.className = `hero-state state-${status.toLocaleLowerCase("es").replaceAll(" ", "-")}`;
+  elements.heroPlatform.textContent = platform.name;
+  elements.heroPlay.href = link || "#";
+  elements.heroPlay.setAttribute("aria-disabled", String(!link));
+  if (videoId && /^[\w-]+$/.test(videoId)) {
+    elements.heroImage.src = `https://img.youtube.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
+    elements.heroImage.hidden = false;
+    elements.heroImage.onerror = () => { elements.heroImage.hidden = true; };
+  } else {
+    elements.heroImage.removeAttribute("src");
+    elements.heroImage.hidden = true;
+  }
+
+  elements.heroSecondary.hidden = false;
+  if (status === "Por ver") {
+    elements.heroSecondary.textContent = "✓  Marcar como Visto";
+    elements.heroSecondary.onclick = () => setVideoStatus(featured, "Visto");
+  } else if (status === "Visto") {
+    elements.heroSecondary.textContent = "✓  Marcar como Aprendido";
+    elements.heroSecondary.onclick = () => setVideoStatus(featured, "Aprendido");
+  } else {
+    elements.heroSecondary.textContent = "Copiar link";
+    elements.heroSecondary.onclick = () => copyLink(featured.link);
+  }
+}
+
+function renderRails() {
+  elements.rows.replaceChildren();
+  const pending = state.videos.filter((video) => effectiveStatus(video) === "Por ver");
+  if (pending.length) appendRail("Continuar practicando", pending, "Tus videos pendientes");
+
+  const categories = [...new Set(state.videos.map((video) => video.categoria).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "es"));
+  categories.forEach((category) => {
+    const videos = state.videos.filter((video) => video.categoria === category);
+    appendRail(category, videos);
+  });
+}
+
+function appendRail(title, videos, subtitle = "") {
+  const rail = createElement("section", "rail");
+  rail.setAttribute("aria-label", `Videos: ${title}`);
+  const heading = createElement("div", "rail-heading");
+  const headingTitle = createElement("h2", "", title);
+  if (subtitle) headingTitle.append(createElement("span", "rail-subtitle", subtitle));
+  heading.append(headingTitle);
+
+  const track = createElement("div", "rail-track");
+  videos.forEach((video) => {
+    const item = createElement("div", "rail-item");
+    item.append(createCard(video));
+    track.append(item);
+  });
+
+  const previous = createElement("button", "rail-arrow prev", "‹");
+  previous.type = "button";
+  previous.setAttribute("aria-label", `Desplazar ${title} hacia la izquierda`);
+  previous.addEventListener("click", () => track.scrollBy({ left: -track.clientWidth * 0.8, behavior: "smooth" }));
+  const next = createElement("button", "rail-arrow next", "›");
+  next.type = "button";
+  next.setAttribute("aria-label", `Desplazar ${title} hacia la derecha`);
+  next.addEventListener("click", () => track.scrollBy({ left: track.clientWidth * 0.8, behavior: "smooth" }));
+  rail.append(heading, track, previous, next);
+  elements.rows.append(rail);
+}
+
+function renderGrid(videos) {
+  elements.grid.replaceChildren();
+  elements.resultsTitle.textContent = state.search.trim()
+    ? `Resultados para “${state.search.trim()}”`
+    : state.category !== "Todas" ? state.category : state.status;
+  elements.resultsCount.textContent = `${videos.length} ${videos.length === 1 ? "video" : "videos"}`;
+  if (!videos.length) {
+    const empty = createElement("div", "empty-state");
+    empty.append(
+      createElement("strong", "", state.videos.length ? "No encontramos videos" : "Tu videoteca está vacía"),
+      createElement("span", "", state.videos.length ? "Prueba con otra búsqueda o cambia los filtros." : "Agrega videos a tu hoja de Google Sheets para verlos aquí.")
+    );
+    elements.grid.append(empty);
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  videos.forEach((video) => fragment.append(createCard(video)));
+  elements.grid.append(fragment);
+}
+
+function render() {
+  renderCategories();
+  renderStatusFilters(state.videos);
+  renderHero();
+  const filtered = currentBaseVideos().filter((video) => state.status === "Todos" || effectiveStatus(video) === state.status);
+  const isFiltering = state.search.trim() !== "" || state.category !== "Todas" || state.status !== "Todos";
+  elements.rows.hidden = isFiltering;
+  elements.searchResults.hidden = !isFiltering;
+  if (isFiltering) renderGrid(filtered);
+  else renderRails();
+}
+
+function renderPlayerStatusButtons(video) {
+  const status = effectiveStatus(video);
+  elements.playerStatusButtons.replaceChildren();
+  STATUSES.forEach((item) => {
+    const button = createElement("button", "", item);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(status === item));
+    button.addEventListener("click", () => setVideoStatus(video, item));
+    elements.playerStatusButtons.append(button);
+  });
+}
+
+function updatePlayerStatusButtons(video) {
+  if (!video || !elements.playerStatusButtons.children.length) return;
+  const status = effectiveStatus(video);
+  [...elements.playerStatusButtons.children].forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.textContent === status));
+  });
+}
+
+async function openVideoModal(video, returnFocus = document.activeElement) {
+  const link = validateVideoUrl(video.link);
+  const embed = getEmbedConfig(link);
+  const cachedId = tiktokVideoIdCache[video.link];
+  if (embed.needsTikTokResolution && cachedId && /^\d{15,22}$/.test(cachedId)) {
+    embed.src = `https://www.tiktok.com/embed/v2/${cachedId}`;
+  }
+  state.playerVideo = video;
+  state.modalReturnFocus = returnFocus;
+  elements.playerTitle.textContent = video.nombre;
+  elements.playerCategory.textContent = video.categoria;
+  elements.playerSource.href = link || "#";
+  elements.playerSource.hidden = !link;
+  elements.playerSource.textContent = embed.platform === "tiktok" ? "Abrir en TikTok ↗" : "Abrir enlace original ↗";
+  elements.playerFrame.classList.toggle("is-vertical", embed.orientation === "vertical");
+  elements.playerMessage.textContent = embed.message;
+  elements.playerMessage.hidden = Boolean(embed.src);
+  if (embed.src) {
+    elements.playerIframe.title = `Video: ${video.nombre}`;
+    elements.playerIframe.src = embed.src;
+  } else {
+    elements.playerIframe.removeAttribute("src");
+    elements.playerIframe.title = "Video no disponible para reproducción incrustada";
+  }
+  renderPlayerStatusButtons(video);
+  elements.playerModal.hidden = false;
+  document.body.classList.add("modal-open");
+  elements.playerClose.focus();
+
+  if (embed.needsTikTokResolution && !embed.src) {
+    elements.playerMessage.textContent = "Cargando reproductor...";
+    elements.playerMessage.hidden = false;
+    try {
+      const resolvedId = await resolveTikTokVideoId(video);
+      if (!state.playerVideo || state.playerVideo.key !== video.key || elements.playerModal.hidden) return;
+      if (resolvedId) {
+        elements.playerIframe.title = `Video: ${video.nombre}`;
+        elements.playerIframe.src = `https://www.tiktok.com/embed/v2/${resolvedId}`;
+        elements.playerMessage.hidden = true;
+      } else {
+        elements.playerIframe.removeAttribute("src");
+        elements.playerMessage.textContent = "No pudimos obtener el ID de un video público. Puedes abrir el enlace directamente en TikTok.";
+        elements.playerMessage.hidden = false;
+      }
+    } catch (error) {
+      console.warn("No se pudo resolver el video corto de TikTok:", error);
+      if (!state.playerVideo || state.playerVideo.key !== video.key || elements.playerModal.hidden) return;
+      elements.playerIframe.removeAttribute("src");
+      elements.playerMessage.textContent = "No se pudo cargar el reproductor. Puedes abrir el enlace directamente en TikTok.";
+      elements.playerMessage.hidden = false;
+    }
+  }
+}
+
+function closePlayer() {
+  if (elements.playerModal.hidden) return;
+  elements.playerIframe.removeAttribute("src");
+  elements.playerMessage.hidden = true;
+  elements.playerModal.hidden = true;
+  document.body.classList.remove("modal-open");
+  state.playerVideo = null;
+  const returnFocus = state.modalReturnFocus;
+  state.modalReturnFocus = null;
+  if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === "function") returnFocus.focus();
+  else elements.heroPlay.focus();
+}
+
+function setVideoStatus(video, status) {
+  state.overrides[video.key] = status;
+  saveOverrides();
+  render();
+  if (state.playerVideo && state.playerVideo.key === video.key) updatePlayerStatusButtons(video);
+  showToast(`Estado actualizado a “${status}” en este dispositivo.`);
+}
+
+async function fetchVideos() {
+  const response = await fetch(SHEET_CSV_URL, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Google Sheets respondió con estado ${response.status}.`);
+  return parseCsv(await response.text());
+}
+
+async function loadVideos({ clearLocalChanges = false } = {}) {
+  elements.syncButton.disabled = true;
+  elements.syncButton.classList.add("is-loading");
+  elements.grid.setAttribute("aria-busy", "true");
+  try {
+    const videos = await fetchVideos();
+    if (clearLocalChanges) {
+      state.overrides = {};
+      saveOverrides();
+    }
+    state.videos = videos;
+    elements.dataNote.hidden = true;
+    render();
+    if (clearLocalChanges) showToast("Videoteca sincronizada. Se limpiaron los cambios locales.");
+  } catch (error) {
+    console.error("No se pudo cargar Google Sheets:", error);
+    if (clearLocalChanges) {
+      showToast("No se pudo sincronizar. Tus cambios locales siguen guardados.", true);
+      return;
+    }
+    state.videos = SAMPLE_VIDEOS.map((video) => ({ ...video, key: makeVideoKey(video) }));
+    elements.dataNote.textContent = "No fue posible conectar con Google Sheets. Mostramos datos de prueba.";
+    elements.dataNote.hidden = false;
+    render();
+  } finally {
+    elements.syncButton.disabled = false;
+    elements.syncButton.classList.remove("is-loading");
+    elements.grid.setAttribute("aria-busy", "false");
+  }
+}
+
+async function copyLink(link) {
+  try {
+    await navigator.clipboard.writeText(link);
+    showToast("Enlace copiado al portapapeles.");
+  } catch (error) {
+    console.error("No se pudo copiar el enlace:", error);
+    showToast("No se pudo copiar el enlace. Comprueba los permisos del navegador.", true);
+  }
+}
+
+function showToast(message, isError = false) {
+  clearTimeout(state.toastTimer);
+  elements.toast.textContent = message;
+  elements.toast.classList.toggle("is-error", isError);
+  elements.toast.classList.add("is-visible");
+  state.toastTimer = setTimeout(() => elements.toast.classList.remove("is-visible"), 2800);
+}
+
+elements.search.addEventListener("input", () => {
+  state.search = elements.search.value;
+  render();
+});
+
+elements.searchToggle.addEventListener("click", () => {
+  const isOpen = elements.searchControl.classList.toggle("is-open");
+  elements.searchToggle.setAttribute("aria-expanded", String(isOpen));
+  if (isOpen) elements.search.focus();
+  else if (!state.search) render();
+});
+
+elements.search.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    elements.search.value = "";
+    state.search = "";
+    elements.searchControl.classList.remove("is-open");
+    elements.searchToggle.setAttribute("aria-expanded", "false");
+    elements.search.blur();
+    render();
+  }
+});
+
+elements.syncButton.addEventListener("click", () => loadVideos({ clearLocalChanges: true }));
+elements.heroPlay.addEventListener("click", (event) => {
+  event.preventDefault();
+  if (state.featuredVideo) openVideoModal(state.featuredVideo, event.currentTarget);
+});
+elements.playerClose.addEventListener("click", closePlayer);
+elements.playerBackdrop.addEventListener("click", closePlayer);
+elements.playerModal.addEventListener("click", (event) => {
+  if (event.target === elements.playerModal) closePlayer();
+});
+document.querySelector("#home-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  state.category = "Todas";
+  state.status = "Todos";
+  state.search = "";
+  elements.search.value = "";
+  elements.searchControl.classList.remove("is-open");
+  elements.searchToggle.setAttribute("aria-expanded", "false");
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!elements.playerModal.hidden) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closePlayer();
+      return;
+    }
+    if (event.key === "Tab") {
+      const focusable = [
+        elements.playerClose,
+        ...elements.playerStatusButtons.querySelectorAll("button"),
+        ...(elements.playerSource.hidden ? [] : [elements.playerSource])
+      ].filter((element) => !element.disabled && !element.hidden);
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    return;
+  }
+  if (event.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
+    event.preventDefault();
+    elements.searchControl.classList.add("is-open");
+    elements.searchToggle.setAttribute("aria-expanded", "true");
+    elements.search.focus();
+  }
+});
+
+window.addEventListener("scroll", () => {
+  document.querySelector("#site-header").classList.toggle("is-scrolled", window.scrollY > 24);
+}, { passive: true });
+
+render();
+loadVideos();

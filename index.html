@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#141414">
+    <meta name="description" content="Tu videoteca personal de pasos, música y baile.">
+    <title>Danceflix | Mi Videoteca de Baile</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header" id="site-header">
+      <a class="brand" href="#" id="home-link" aria-label="Danceflix, inicio">
+        <span class="brand-name"><span>DANCE</span>FLIX</span>
+      </a>
+      <nav class="status-nav" id="status-filters" aria-label="Filtrar por estado"></nav>
+      <div class="nav-actions">
+        <div class="search-control" id="search-control">
+          <button class="search-toggle" id="search-toggle" type="button" aria-label="Abrir búsqueda" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+          </button>
+          <input id="search-input" type="search" placeholder="Títulos, pasos..." autocomplete="off" aria-label="Buscar por nombre">
+        </div>
+        <button class="sync-button" id="sync-button" type="button" aria-label="Sincronizar con Google Sheets" title="Sincronizar con Google Sheets">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"></path></svg>
+          <span class="visually-hidden">Sincronizar</span>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" id="hero" aria-label="Video destacado">
+        <img class="hero-image" id="hero-image" alt="" hidden>
+        <div class="hero-shade"></div>
+        <div class="hero-content">
+          <p class="hero-kicker"><span class="hero-mark">D</span> DESTACADO DE TU VIDEOTECA</p>
+          <p class="hero-category" id="hero-category">TU PRÓXIMO PASO</p>
+          <h1 id="hero-title">Prepara la pista</h1>
+          <p class="hero-description" id="hero-description">Tus pasos favoritos, listos para volver a bailar.</p>
+          <div class="hero-meta">
+            <span class="hero-state" id="hero-state"></span>
+            <span id="hero-platform"></span>
+          </div>
+          <div class="hero-actions">
+            <a class="hero-button hero-play" id="hero-play" href="#">
+              <span aria-hidden="true">▶</span> Ver ahora
+            </a>
+            <button class="hero-button hero-secondary" id="hero-secondary" type="button"></button>
+          </div>
+        </div>
+        <div class="hero-edge" aria-hidden="true"></div>
+      </section>
+
+      <section class="catalog" aria-label="Catálogo de videos">
+        <div class="category-bar" id="category-filters" aria-label="Filtrar por categoría"></div>
+        <div class="catalog-view" id="catalog-view">
+          <div class="catalog-rows" id="catalog-rows"></div>
+          <div class="search-results" id="search-results" hidden>
+            <div class="results-heading">
+              <h2 id="results-title">Resultados</h2>
+              <span id="results-count" aria-live="polite"></span>
+            </div>
+            <div class="video-grid" id="video-grid" aria-live="polite"></div>
+          </div>
+        </div>
+        <p class="data-note" id="data-note" hidden></p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>DANCEFLIX</span>
+      <span>Tu colección, a tu ritmo.</span>
+    </footer>
+    <div class="player-modal" id="player-modal" hidden>
+      <div class="player-backdrop" id="player-backdrop"></div>
+      <section class="player-dialog" role="dialog" aria-modal="true" aria-labelledby="player-title">
+        <button class="player-close" id="player-close" type="button" aria-label="Cerrar reproductor">✕</button>
+        <header class="player-header">
+          <div class="player-heading">
+            <p class="player-category" id="player-category"></p>
+            <h2 id="player-title"></h2>
+          </div>
+          <a class="player-source" id="player-source" href="#" target="_blank" rel="noopener noreferrer">Abrir enlace original ↗</a>
+        </header>
+        <div class="player-frame" id="player-frame">
+          <iframe
+            id="player-iframe"
+            title="Reproductor de video"
+            allow="autoplay; encrypted-media; picture-in-picture"
+            allowfullscreen
+            referrerpolicy="strict-origin-when-cross-origin"></iframe>
+          <p class="player-message" id="player-message" hidden></p>
+        </div>
+        <div class="player-footer">
+          <span>Estado de aprendizaje</span>
+          <div class="player-status" id="player-status-buttons" role="group" aria-label="Cambiar estado del video"></div>
+        </div>
+      </section>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
