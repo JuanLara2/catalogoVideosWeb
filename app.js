@@ -91,7 +91,6 @@ const ICONS = {
   tiktok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v11.2a4.3 4.3 0 1 1-3.5-4.2"></path><path d="M14 3c.4 3.1 2.2 5 5.3 5.4"></path></svg>',
   youtube: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"></rect><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"></path></svg>',
   generic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"></path><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 19.2l1.7-1.7"></path></svg>',
-  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6z"></path></svg>',
   copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></svg>',
   dance: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM8 20l2-5-3-3 2-4 4 2 3-2 2 2-4 4-2-1-1 3 3 4"></path><path d="m5 7 2 1m11 1 2 1"></path></svg>'
 };
@@ -484,26 +483,6 @@ function createCard(video) {
   visual.append(caption);
 
   const details = createElement("div", "card-details");
-  const watchLink = createElement("a", "watch-link");
-  watchLink.className = "card-action play-action";
-  watchLink.setAttribute("aria-label", `Reproducir ${video.nombre}`);
-  watchLink.title = "Reproducir";
-  watchLink.href = link || "#";
-  watchLink.innerHTML = ICONS.play;
-  if (!link) {
-    watchLink.setAttribute("aria-disabled", "true");
-    watchLink.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-    });
-  } else {
-    watchLink.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      openVideoModal(video, event.currentTarget);
-    });
-  }
-
   const copyButton = createElement("button", "copy-button");
   copyButton.className = "card-action copy-button";
   copyButton.type = "button";
@@ -518,30 +497,17 @@ function createCard(video) {
   const quickState = createElement("div", "quick-state");
   quickState.setAttribute("role", "group");
   quickState.setAttribute("aria-label", `Cambiar estado de ${video.nombre}`);
-  const stateLetters = { "Por ver": "P", "Visto": "V", "Aprendido": "A" };
-  STATUSES.forEach((item) => {
-    const stateButton = createElement("button", status === item ? "is-current" : "", stateLetters[item]);
-    stateButton.type = "button";
-    stateButton.setAttribute("aria-label", `Marcar como ${item}`);
-    stateButton.title = item;
-    stateButton.setAttribute("aria-pressed", String(status === item));
-    stateButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      updateVideoStatus(video, item);
-    });
-    quickState.append(stateButton);
-  });
   const next = nextVideoStatus(status);
-  const cycleButton = createElement("button", "quick-cycle", `${stateLetters[status]} ›`);
+  const cycleButton = createElement("button", "quick-cycle", status);
   cycleButton.type = "button";
   cycleButton.setAttribute("aria-label", `Cambiar estado a ${next}`);
-  cycleButton.title = `Cambiar estado a ${next}`;
+  cycleButton.title = `${status} · Cambiar a ${next}`;
   cycleButton.addEventListener("click", (event) => {
     event.stopPropagation();
     updateVideoStatus(video, next);
   });
   quickState.append(cycleButton);
-  details.append(watchLink, quickState, copyButton);
+  details.append(quickState, copyButton);
   card.append(visual, details);
 
   resolveThumbnail(video).then((thumbnailUrl) => {
