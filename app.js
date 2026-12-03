@@ -1120,17 +1120,14 @@ function handleAddVideoSubmit(event) {
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({
       action: "create_video",
-      nombre,
-      link,
-      estado,
-      categoria
+      nombre: nombre.trim(),
+      link: link.trim(),
+      estado: estado || "Por ver",
+      categoria: categoria.trim() || "Tango"
     })
   })
-    .then(() => showToast("✓ Video enviado a Google Sheets"))
-    .catch((error) => {
-      console.error("No se pudo agregar el video a Google Sheets:", error);
-      showToast("Agregado localmente (revisa tu conexión).", true);
-    });
+    .then(() => showToast("✓ Video guardado en Google Sheets"))
+    .catch(() => showToast("Error de conexión al guardar"));
 }
 
 elements.search.addEventListener("input", () => {
