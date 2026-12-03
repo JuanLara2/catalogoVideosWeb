@@ -913,13 +913,13 @@ function deleteVideo(video) {
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({
       action: "delete_video",
-      link
+      link: video.link.trim()
     })
   })
-    .then(() => showToast("🗑️ Video eliminado de Google Sheets"))
+    .then(() => showToast("🗑️ Fila eliminada de Google Sheets"))
     .catch((error) => {
       console.error("No se pudo eliminar el video de Google Sheets:", error);
-      showToast("Error de conexión al eliminar", true);
+      showToast("Error de conexión al eliminar");
     });
 }
 
