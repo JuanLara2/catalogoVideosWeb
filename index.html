@@ -10,6 +10,7 @@
     <link rel="manifest" href="./manifest.json">
     <title>Danceflix | Mi Videoteca de Baile</title>
     <link rel="stylesheet" href="styles.css">
+    <script src="https://unpkg.com/lucide@latest" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -21,15 +22,15 @@
       <div class="nav-actions">
         <div class="search-control" id="search-control">
           <button class="search-toggle" id="search-toggle" type="button" aria-label="Abrir búsqueda" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+            <i data-lucide="search" aria-hidden="true"></i>
           </button>
           <input id="search-input" type="search" placeholder="Títulos, pasos..." autocomplete="off" aria-label="Buscar por nombre">
         </div>
         <button class="add-video-trigger" id="desktop-add" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="add-video-modal">
-          + Agregar
+          <i data-lucide="plus" aria-hidden="true"></i> Agregar
         </button>
         <button class="sync-button" id="sync-button" type="button" aria-label="Sincronizar con Google Sheets" title="Sincronizar con Google Sheets">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"></path></svg>
+          <i data-lucide="refresh-cw" aria-hidden="true"></i>
           <span class="visually-hidden">Sincronizar</span>
         </button>
       </div>
@@ -50,7 +51,7 @@
           </div>
           <div class="hero-actions">
             <a class="hero-button hero-play" id="hero-play" href="#">
-              <span aria-hidden="true">▶</span> Ver ahora
+              <i data-lucide="play" aria-hidden="true"></i> Ver ahora
             </a>
             <button class="hero-button hero-secondary" id="hero-secondary" type="button"></button>
           </div>
@@ -80,33 +81,33 @@
     </footer>
     <nav class="bottom-nav" id="bottom-nav" aria-label="Navegación móvil">
       <button class="bottom-nav-item is-active" id="mobile-home" type="button" aria-label="Inicio">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"></path></svg>
+        <i data-lucide="house" aria-hidden="true"></i>
         <span>Inicio</span>
       </button>
       <button class="bottom-nav-item" id="mobile-pending" type="button" aria-label="Pendientes">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+        <i data-lucide="clock" aria-hidden="true"></i>
         <span>Pendientes</span>
       </button>
       <button class="bottom-nav-item" id="mobile-search" type="button" aria-label="Buscar">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+        <i data-lucide="search" aria-hidden="true"></i>
         <span>Buscar</span>
       </button>
       <button class="bottom-nav-item" id="mobile-add" type="button" aria-label="Agregar" aria-haspopup="dialog" aria-expanded="false" aria-controls="add-video-modal">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+        <i data-lucide="plus" aria-hidden="true"></i>
         <span>Agregar</span>
       </button>
     </nav>
     <div class="player-modal add-video-modal" id="add-video-modal" hidden>
       <div class="player-backdrop" id="add-video-backdrop"></div>
       <section class="player-dialog add-video-dialog" role="dialog" aria-modal="true" aria-labelledby="add-video-title">
-        <button class="player-close" id="add-video-close" type="button" aria-label="Cerrar formulario">✕</button>
+        <button class="player-close" id="add-video-close" type="button" aria-label="Cerrar formulario"><i data-lucide="x" aria-hidden="true"></i></button>
         <h2 id="add-video-title">Agregar nuevo paso</h2>
         <form class="add-video-form" id="add-video-form">
           <label class="add-video-field" for="video-link">
             Enlace del video
             <span class="add-video-link-field">
               <input id="video-link" name="link" type="url" autocomplete="url" placeholder="https://..." required>
-              <button class="add-video-paste" id="paste-video-link" type="button">📋 Pegar</button>
+              <button class="add-video-paste" id="paste-video-link" type="button"><i data-lucide="clipboard" aria-hidden="true"></i> Pegar</button>
             </span>
           </label>
           <label class="add-video-field" for="video-name">
@@ -136,20 +137,23 @@
           <button class="add-video-submit" type="submit">Guardar en mi videoteca</button>
         </form>
         <a class="add-video-sheet-link" href="https://docs.google.com/spreadsheets/d/1hGf1dxYecCIR9I4CZqUXKoLzqqBV1sxwCVMqDryn2RQ/edit" target="_blank" rel="noopener noreferrer">
-          Abrir hoja de Google Sheets ↗
+          Abrir hoja de Google Sheets <i data-lucide="external-link" aria-hidden="true"></i>
         </a>
       </section>
     </div>
     <div class="player-modal" id="player-modal" hidden>
       <div class="player-backdrop" id="player-backdrop"></div>
       <section class="player-dialog" role="dialog" aria-modal="true" aria-labelledby="player-title">
-        <button class="player-close" id="player-close" type="button" aria-label="Cerrar reproductor">✕</button>
+        <button class="player-close" id="player-close" type="button" aria-label="Cerrar reproductor"><i data-lucide="x" aria-hidden="true"></i></button>
         <header class="player-header">
           <div class="player-heading">
             <p class="player-category" id="player-category"></p>
             <h2 id="player-title"></h2>
           </div>
-          <a class="player-source" id="player-source" href="#" target="_blank" rel="noopener noreferrer">Abrir enlace original ↗</a>
+          <a class="player-source" id="player-source" href="#" target="_blank" rel="noopener noreferrer">
+            <span id="player-source-label">Abrir enlace original</span>
+            <i data-lucide="external-link" aria-hidden="true"></i>
+          </a>
         </header>
         <div class="player-frame" id="player-frame">
           <iframe
@@ -157,17 +161,20 @@
             title="Reproductor de video"
             allow="autoplay; encrypted-media; picture-in-picture"
             allowfullscreen
-            referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            referrerpolicy="strict-origin-when-cross-origin"
+            scrolling="no"></iframe>
           <p class="player-message" id="player-message" hidden></p>
         </div>
         <div class="player-footer">
-          <span>Estado de aprendizaje</span>
-          <div class="player-status" id="player-status-buttons" role="group" aria-label="Cambiar estado del video"></div>
-          <button class="mirror-toggle" id="mirror-toggle" type="button" aria-pressed="false">⇄ Modo Espejo</button>
-          <div class="player-actions" role="group" aria-label="Acciones del paso">
-            <button class="player-action player-share" id="player-share" type="button">📲 Compartir por WhatsApp</button>
-            <button class="player-action" id="player-edit" type="button">✏️ Editar</button>
-            <button class="player-action player-delete" id="player-delete" type="button">🗑️ Eliminar</button>
+          <div class="player-status-section">
+            <span class="player-status-label">Estado de aprendizaje</span>
+            <div class="player-status" id="player-status-buttons" role="group" aria-label="Cambiar estado del video"></div>
+          </div>
+          <div class="player-actions" role="group" aria-label="Herramientas del reproductor">
+            <button class="mirror-toggle" id="mirror-toggle" type="button" aria-pressed="false"><i data-lucide="flip-horizontal-2" aria-hidden="true"></i> Modo Espejo</button>
+            <button class="player-action player-share" id="player-share" type="button"><i data-lucide="message-circle" aria-hidden="true"></i> Compartir por WhatsApp</button>
+            <button class="player-action" id="player-edit" type="button"><i data-lucide="pencil" aria-hidden="true"></i> Editar</button>
+            <button class="player-action player-delete" id="player-delete" type="button"><i data-lucide="trash-2" aria-hidden="true"></i> Eliminar</button>
           </div>
         </div>
       </section>

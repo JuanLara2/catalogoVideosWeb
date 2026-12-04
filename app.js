@@ -62,6 +62,7 @@ const elements = {
   playerTitle: document.querySelector("#player-title"),
   playerCategory: document.querySelector("#player-category"),
   playerSource: document.querySelector("#player-source"),
+  playerSourceLabel: document.querySelector("#player-source-label"),
   playerFrame: document.querySelector("#player-frame"),
   playerIframe: document.querySelector("#player-iframe"),
   playerMessage: document.querySelector("#player-message"),
@@ -94,13 +95,13 @@ const elements = {
 };
 
 const ICONS = {
-  instagram: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"></rect><circle cx="12" cy="12" r="4"></circle><circle cx="17.7" cy="6.5" r=".8" fill="currentColor" stroke="none"></circle></svg>',
-  tiktok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v11.2a4.3 4.3 0 1 1-3.5-4.2"></path><path d="M14 3c.4 3.1 2.2 5 5.3 5.4"></path></svg>',
-  youtube: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"></rect><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"></path></svg>',
-  generic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"></path><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 19.2l1.7-1.7"></path></svg>',
-  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></svg>',
-  dance: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM8 20l2-5-3-3 2-4 4 2 3-2 2 2-4 4-2-1-1 3 3 4"></path><path d="m5 7 2 1m11 1 2 1"></path></svg>'
+  instagram: "camera",
+  tiktok: "music-2",
+  youtube: "play",
+  generic: "link-2",
+  copy: "copy"
 };
+let lucideLoadErrorReported = false;
 
 function readOverrides() {
   try {
@@ -454,6 +455,24 @@ function createElement(tag, className, text) {
   return element;
 }
 
+function createLucideIcon(name) {
+  const icon = document.createElement("i");
+  icon.setAttribute("data-lucide", name);
+  icon.setAttribute("aria-hidden", "true");
+  return icon;
+}
+
+function renderLucideIcons() {
+  if (!window.lucide || typeof window.lucide.createIcons !== "function") {
+    if (!lucideLoadErrorReported) {
+      console.error("No se pudo cargar Lucide Icons desde el CDN.");
+      lucideLoadErrorReported = true;
+    }
+    return;
+  }
+  window.lucide.createIcons();
+}
+
 function createCard(video) {
   const link = validateVideoUrl(video.link);
   const platform = platformInfo(video.link);
@@ -472,12 +491,12 @@ function createCard(video) {
   const visual = createElement("div", `card-visual platform-${platform.className}`);
 
   const visualSymbol = createElement("span", "visual-symbol");
-  visualSymbol.innerHTML = platform.icon;
+  visualSymbol.append(createLucideIcon(platform.icon));
   visual.append(visualSymbol);
 
   const top = createElement("div", "card-top");
   const platformBadge = createElement("span", "platform-badge");
-  platformBadge.innerHTML = platform.icon;
+  platformBadge.append(createLucideIcon(platform.icon));
   platformBadge.append(document.createTextNode(platform.name));
   top.append(platformBadge, createElement("span", `state-badge state-${status.toLocaleLowerCase("es").replaceAll(" ", "-")}`, status));
   visual.append(top);
@@ -495,7 +514,7 @@ function createCard(video) {
   copyButton.type = "button";
   copyButton.setAttribute("aria-label", "Copiar enlace del video");
   copyButton.title = "Copiar enlace";
-  copyButton.innerHTML = ICONS.copy;
+  copyButton.append(createLucideIcon(ICONS.copy));
   copyButton.addEventListener("click", (event) => {
     event.stopPropagation();
     copyLink(video.link);
@@ -622,14 +641,15 @@ function renderHero() {
   }
 
   elements.heroSecondary.hidden = false;
+  elements.heroSecondary.replaceChildren();
   if (status === "Por ver") {
-    elements.heroSecondary.textContent = "✓  Marcar como Visto";
+    elements.heroSecondary.append(createLucideIcon("check"), document.createTextNode(" Marcar como Visto"));
     elements.heroSecondary.onclick = () => updateVideoStatus(featured, "Visto");
   } else if (status === "Visto") {
-    elements.heroSecondary.textContent = "✓  Marcar como Aprendido";
+    elements.heroSecondary.append(createLucideIcon("check"), document.createTextNode(" Marcar como Aprendido"));
     elements.heroSecondary.onclick = () => updateVideoStatus(featured, "Aprendido");
   } else {
-    elements.heroSecondary.textContent = "Copiar link";
+    elements.heroSecondary.append(createLucideIcon("copy"), document.createTextNode(" Copiar link"));
     elements.heroSecondary.onclick = () => copyLink(featured.link);
   }
 }
@@ -662,13 +682,15 @@ function appendRail(title, videos, subtitle = "") {
     track.append(item);
   });
 
-  const previous = createElement("button", "rail-arrow prev", "‹");
+  const previous = createElement("button", "rail-arrow prev");
   previous.type = "button";
   previous.setAttribute("aria-label", `Desplazar ${title} hacia la izquierda`);
+  previous.append(createLucideIcon("chevron-left"));
   previous.addEventListener("click", () => track.scrollBy({ left: -track.clientWidth * 0.8, behavior: "smooth" }));
-  const next = createElement("button", "rail-arrow next", "›");
+  const next = createElement("button", "rail-arrow next");
   next.type = "button";
   next.setAttribute("aria-label", `Desplazar ${title} hacia la derecha`);
+  next.append(createLucideIcon("chevron-right"));
   next.addEventListener("click", () => track.scrollBy({ left: track.clientWidth * 0.8, behavior: "smooth" }));
   rail.append(heading, track, previous, next);
   elements.rows.append(rail);
@@ -705,6 +727,7 @@ function render() {
   if (isFiltering) renderGrid(filtered);
   else renderRails();
   updateMobileNavigation();
+  renderLucideIcons();
 }
 
 function updateMobileNavigation() {
@@ -756,7 +779,7 @@ async function openVideoModal(video, returnFocus = document.activeElement) {
   elements.playerCategory.textContent = video.categoria;
   elements.playerSource.href = link || "#";
   elements.playerSource.hidden = !link;
-  elements.playerSource.textContent = embed.platform === "tiktok" ? "Abrir en TikTok ↗" : "Abrir enlace original ↗";
+  elements.playerSourceLabel.textContent = embed.platform === "tiktok" ? "Abrir en TikTok" : "Abrir enlace original";
   elements.playerFrame.classList.toggle("is-vertical", embed.orientation === "vertical");
   elements.playerMessage.textContent = embed.message;
   elements.playerMessage.hidden = Boolean(embed.src);
@@ -838,7 +861,7 @@ function updateVideoStatus(video, newStatus) {
       estado: newStatus
     })
   })
-    .then(() => showToast("✓ Estado enviado a Google Sheets"))
+    .then(() => showToast("Estado enviado a Google Sheets", false, "check"))
     .catch((error) => {
       console.error("No se pudo enviar el estado a Google Sheets:", error);
       showToast("Estado guardado localmente; no se pudo enviar a Google Sheets.", true);
@@ -852,7 +875,7 @@ function sendSheetMutation(payload, successMessage, errorMessage) {
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify(payload)
   })
-    .then(() => showToast(successMessage))
+    .then(() => showToast(successMessage, false, "check"))
     .catch((error) => {
       console.error("No se pudo sincronizar el cambio con Google Sheets:", error);
       showToast(errorMessage, true);
@@ -860,7 +883,7 @@ function sendSheetMutation(payload, successMessage, errorMessage) {
 }
 
 function shareVideoByWhatsApp(video) {
-  const text = `🕺 *Paso de ${video.categoria}:* ${video.nombre}\n🔗 ${video.link}`;
+  const text = `Paso de ${video.categoria}: ${video.nombre}\nEnlace: ${video.link}`;
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
   window.open(whatsappUrl, "_blank", "noopener,noreferrer");
 }
@@ -892,7 +915,7 @@ function editVideo(video, fields) {
     link: fields.link,
     estado: fields.estado,
     categoria: fields.categoria
-  }, "✓ Edición enviada a Google Sheets", "Edición guardada localmente; no se pudo enviar a Google Sheets.");
+  }, "Edición enviada a Google Sheets", "Edición guardada localmente; no se pudo enviar a Google Sheets.");
 }
 
 function deleteVideo(video) {
@@ -916,10 +939,10 @@ function deleteVideo(video) {
       link: video.link.trim()
     })
   })
-    .then(() => showToast("🗑️ Fila eliminada de Google Sheets"))
+    .then(() => showToast("Fila eliminada de Google Sheets", false, "trash-2"))
     .catch((error) => {
       console.error("No se pudo eliminar el video de Google Sheets:", error);
-      showToast("Error de conexión al eliminar");
+      showToast("Error de conexión al eliminar", true);
     });
 }
 
@@ -963,18 +986,21 @@ async function loadVideos({ clearLocalChanges = false } = {}) {
 async function copyLink(link) {
   try {
     await navigator.clipboard.writeText(link);
-    showToast("Enlace copiado al portapapeles.");
+    showToast("Enlace copiado al portapapeles.", false, "copy");
   } catch (error) {
     console.error("No se pudo copiar el enlace:", error);
     showToast("No se pudo copiar el enlace. Comprueba los permisos del navegador.", true);
   }
 }
 
-function showToast(message, isError = false) {
+function showToast(message, isError = false, iconName = isError ? "circle-alert" : "") {
   clearTimeout(state.toastTimer);
-  elements.toast.textContent = message;
+  elements.toast.replaceChildren();
+  if (iconName) elements.toast.append(createLucideIcon(iconName));
+  elements.toast.append(document.createTextNode(message));
   elements.toast.classList.toggle("is-error", isError);
   elements.toast.classList.add("is-visible");
+  renderLucideIcons();
   state.toastTimer = setTimeout(() => elements.toast.classList.remove("is-visible"), 2800);
 }
 
@@ -1070,7 +1096,7 @@ async function pasteVideoLink() {
       return;
     }
     elements.videoLink.value = link;
-    showToast("Enlace pegado.");
+    showToast("Enlace pegado.", false, "clipboard");
   } catch (error) {
     console.error("No se pudo leer el portapapeles:", error);
     showToast("No se pudo acceder al portapapeles. Permite el acceso desde el navegador.", true);
@@ -1151,7 +1177,7 @@ async function handleAddVideoSubmit(event) {
   closeAddVideoModal();
   elements.addVideoForm.reset();
   setInitialVideoStatus("Por ver");
-  showToast("✓ Video guardado en Google Sheets");
+  showToast("Video guardado en Google Sheets", false, "check");
 }
 
 elements.search.addEventListener("input", () => {
