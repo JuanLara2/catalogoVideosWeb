@@ -1,4 +1,4 @@
-const CACHE_VERSION = "danceflix-pwa-v1";
+const CACHE_VERSION = "danceflix-pwa-v2";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const DATA_CACHE = `${CACHE_VERSION}-data`;
 const APP_SHELL = [

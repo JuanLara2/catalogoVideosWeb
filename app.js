@@ -23,6 +23,7 @@ const state = {
   search: "",
   featuredVideo: null,
   playerVideo: null,
+  heroThumbnailRequestId: 0,
   editingVideo: null,
   modalReturnFocus: null,
   addModalReturnFocus: null,
@@ -227,6 +228,8 @@ function parseCsv(text) {
   const columns = ["nombre", "link", "estado", "categoria"];
   const indices = Object.fromEntries(columns.map((column) => [column, headers.indexOf(column)]));
   indices.miniatura = headers.indexOf("miniatura");
+  indices.imagen = headers.indexOf("imagen");
+  const thumbnailIndex = indices.miniatura !== -1 ? indices.miniatura : indices.imagen;
   const missing = columns.filter((column) => indices[column] === -1);
   if (missing.length) throw new Error(`Faltan columnas requeridas: ${missing.join(", ")}.`);
 
@@ -236,7 +239,7 @@ function parseCsv(text) {
       link: (cells[indices.link] || "").trim(),
       estado: normalizeStatus((cells[indices.estado] || "").trim()),
       categoria: (cells[indices.categoria] || "").trim() || "Sin categoría",
-      miniatura: indices.miniatura === -1 ? "" : (cells[indices.miniatura] || "").trim()
+      miniatura: thumbnailIndex === -1 ? "" : (cells[thumbnailIndex] || "").trim()
     }))
     .filter((video) => video.nombre && video.link)
     .map((video) => ({ ...video, key: makeVideoKey(video) }));
@@ -543,6 +546,7 @@ function createCard(video) {
     image.alt = "";
     image.loading = "lazy";
     image.decoding = "async";
+    image.referrerPolicy = "no-referrer";
     image.addEventListener("error", () => {
       image.remove();
       visual.classList.remove("has-thumbnail");
@@ -621,7 +625,6 @@ function renderHero() {
   }
 
   const status = effectiveStatus(featured);
-  const videoId = youtubeVideoId(featured.link);
   const link = validateVideoUrl(featured.link);
   const platform = platformInfo(featured.link);
   elements.heroCategory.textContent = featured.categoria;
@@ -632,14 +635,27 @@ function renderHero() {
   elements.heroPlatform.textContent = platform.name;
   elements.heroPlay.href = link || "#";
   elements.heroPlay.setAttribute("aria-disabled", String(!link));
-  if (videoId && /^[\w-]+$/.test(videoId)) {
-    elements.heroImage.src = `https://img.youtube.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
+  const thumbnailRequestId = ++state.heroThumbnailRequestId;
+  elements.heroImage.removeAttribute("src");
+  elements.heroImage.referrerPolicy = "no-referrer";
+  elements.heroImage.hidden = true;
+  elements.heroImage.onerror = () => {
+    if (state.heroThumbnailRequestId === thumbnailRequestId) {
+      elements.heroImage.hidden = true;
+      elements.heroImage.removeAttribute("src");
+    }
+  };
+  resolveThumbnail(featured).then((thumbnailUrl) => {
+    if (
+      !thumbnailUrl ||
+      state.heroThumbnailRequestId !== thumbnailRequestId ||
+      state.featuredVideo !== featured
+    ) return;
+    elements.heroImage.src = thumbnailUrl;
     elements.heroImage.hidden = false;
-    elements.heroImage.onerror = () => { elements.heroImage.hidden = true; };
-  } else {
-    elements.heroImage.removeAttribute("src");
-    elements.heroImage.hidden = true;
-  }
+  }).catch((error) => {
+    console.warn("No se pudo mostrar la miniatura destacada:", error);
+  });
 
   elements.heroSecondary.hidden = false;
   elements.heroSecondary.replaceChildren();
@@ -889,35 +905,49 @@ function shareVideoByWhatsApp(video) {
   window.open(whatsappUrl, "_blank", "noopener,noreferrer");
 }
 
-function editVideo(video, fields) {
-  const oldLink = video.link;
-  const oldKey = video.key;
-  const updatedVideo = {
-    ...video,
-    nombre: fields.nombre,
-    link: fields.link,
-    estado: fields.estado,
-    categoria: fields.categoria,
-    miniatura: fields.miniatura,
-    key: makeVideoKey(fields)
-  };
+async function editVideo(video, fields) {
+  elements.addVideoSubmit.disabled = true;
+  try {
+    const response = await fetch(APPS_SCRIPT_URL, {
+      method: "POST",
+      mode: "cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "update_video",
+        oldLink: video.link,
+        nombre: fields.nombre,
+        link: fields.link,
+        estado: fields.estado,
+        categoria: fields.categoria,
+        miniatura: fields.miniatura
+      })
+    });
+    if (!response.ok) throw new Error(`Google Apps Script respondió con estado ${response.status}.`);
+    const result = await response.json();
+    if (result.ok !== true) throw new Error(result.error || "Google Sheets rechazó la edición.");
 
-  delete state.overrides[oldKey];
-  state.overrides[updatedVideo.key] = fields.estado;
-  Object.assign(video, updatedVideo);
-  saveOverrides();
-  render();
-  openVideoModal(video, elements.playerEdit);
+    const oldKey = video.key;
+    const savedThumbnail = normalizeThumbnailUrl(result.miniatura) || fields.miniatura;
+    const updatedVideo = {
+      ...video,
+      ...fields,
+      miniatura: savedThumbnail,
+      key: makeVideoKey(fields)
+    };
 
-  sendSheetMutation({
-    action: "update_video",
-    oldLink,
-    nombre: fields.nombre,
-    link: fields.link,
-    estado: fields.estado,
-    categoria: fields.categoria,
-    miniatura: fields.miniatura
-  }, "Edición enviada a Google Sheets", "Edición guardada localmente; no se pudo enviar a Google Sheets.");
+    delete state.overrides[oldKey];
+    state.overrides[updatedVideo.key] = fields.estado;
+    Object.assign(video, updatedVideo);
+    saveOverrides();
+    render();
+    openVideoModal(video, elements.playerEdit);
+    showToast("Edición guardada en Google Sheets", false, "check");
+  } catch (error) {
+    console.error("No se pudo editar el video en Google Sheets:", error);
+    showToast(`No se pudo guardar la edición: ${error.message}`, true);
+  } finally {
+    elements.addVideoSubmit.disabled = false;
+  }
 }
 
 function deleteVideo(video) {
@@ -1113,7 +1143,8 @@ async function handleAddVideoSubmit(event) {
   const link = validateVideoUrl(elements.videoLink.value.trim());
   const categoria = elements.videoCategory.value.trim();
   const thumbnailInput = elements.videoThumbnail.value.trim();
-  const miniatura = thumbnailInput ? normalizeThumbnailUrl(thumbnailInput) : "";
+  const validatedThumbnailUrl = thumbnailInput ? validateVideoUrl(thumbnailInput) : "";
+  const miniatura = validatedThumbnailUrl ? normalizeThumbnailUrl(validatedThumbnailUrl) : "";
   const estado = elements.videoStatus.value;
 
   if (!nombre || !link) {
@@ -1127,7 +1158,7 @@ async function handleAddVideoSubmit(event) {
     elements.videoCategory.focus();
     return;
   }
-  if (thumbnailInput && !miniatura) {
+  if (thumbnailInput && (!validatedThumbnailUrl || !miniatura)) {
     showToast("Ingresa una URL de imagen válida o deja el campo vacío.", true);
     elements.videoThumbnail.focus();
     return;
@@ -1144,11 +1175,12 @@ async function handleAddVideoSubmit(event) {
   }
 
   if (editingVideo) {
-    editVideo(editingVideo, { nombre, link, estado, categoria, miniatura });
+    await editVideo(editingVideo, { nombre, link, estado, categoria, miniatura });
     return;
   }
 
   elements.addVideoSubmit.disabled = true;
+  let savedThumbnail = miniatura;
   try {
     const response = await fetch(APPS_SCRIPT_URL, {
       method: "POST",
@@ -1166,6 +1198,7 @@ async function handleAddVideoSubmit(event) {
     if (!response.ok) throw new Error(`Google Apps Script respondió con estado ${response.status}.`);
     const result = await response.json();
     if (result.ok !== true) throw new Error(result.error || "Google Sheets rechazó el video.");
+    savedThumbnail = normalizeThumbnailUrl(result.miniatura) || miniatura;
   } catch (error) {
     console.error("No se pudo agregar el video a Google Sheets:", error);
     showToast(`No se pudo guardar en Google Sheets: ${error.message}`, true);
@@ -1174,7 +1207,7 @@ async function handleAddVideoSubmit(event) {
     elements.addVideoSubmit.disabled = false;
   }
 
-  const video = { nombre, link, estado, categoria, miniatura };
+  const video = { nombre, link, estado, categoria, miniatura: savedThumbnail };
   video.key = makeVideoKey(video);
   state.videos.unshift(video);
   state.category = "Todas";
