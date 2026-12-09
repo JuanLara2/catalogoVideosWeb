@@ -86,6 +86,7 @@ const elements = {
   pasteVideoLink: document.querySelector("#paste-video-link"),
   videoName: document.querySelector("#video-name"),
   videoCategory: document.querySelector("#video-category"),
+  videoThumbnail: document.querySelector("#video-thumbnail"),
   videoCategories: document.querySelector("#video-categories"),
   videoStatus: document.querySelector("#video-initial-status"),
   videoStatusLegend: document.querySelector("#add-video-status-legend"),
@@ -897,7 +898,7 @@ function editVideo(video, fields) {
     link: fields.link,
     estado: fields.estado,
     categoria: fields.categoria,
-    miniatura: fields.link === oldLink ? video.miniatura : "",
+    miniatura: fields.miniatura,
     key: makeVideoKey(fields)
   };
 
@@ -914,7 +915,8 @@ function editVideo(video, fields) {
     nombre: fields.nombre,
     link: fields.link,
     estado: fields.estado,
-    categoria: fields.categoria
+    categoria: fields.categoria,
+    miniatura: fields.miniatura
   }, "Edición enviada a Google Sheets", "Edición guardada localmente; no se pudo enviar a Google Sheets.");
 }
 
@@ -1045,6 +1047,7 @@ function openAddVideoModal(returnFocus = document.activeElement, videoToEdit = n
     elements.videoName.value = videoToEdit.nombre;
     elements.videoLink.value = videoToEdit.link;
     elements.videoCategory.value = videoToEdit.categoria;
+    elements.videoThumbnail.value = videoToEdit.miniatura || "";
     setInitialVideoStatus(effectiveStatus(videoToEdit));
   } else {
     elements.addVideoTitle.textContent = "Agregar nuevo paso";
@@ -1109,6 +1112,8 @@ async function handleAddVideoSubmit(event) {
   const nombre = elements.videoName.value.trim();
   const link = validateVideoUrl(elements.videoLink.value.trim());
   const categoria = elements.videoCategory.value.trim();
+  const thumbnailInput = elements.videoThumbnail.value.trim();
+  const miniatura = thumbnailInput ? normalizeThumbnailUrl(thumbnailInput) : "";
   const estado = elements.videoStatus.value;
 
   if (!nombre || !link) {
@@ -1120,6 +1125,11 @@ async function handleAddVideoSubmit(event) {
   if (!categoria) {
     showToast("Elige o escribe una categoría.", true);
     elements.videoCategory.focus();
+    return;
+  }
+  if (thumbnailInput && !miniatura) {
+    showToast("Ingresa una URL de imagen válida o deja el campo vacío.", true);
+    elements.videoThumbnail.focus();
     return;
   }
   if (!STATUSES.includes(estado)) {
@@ -1134,7 +1144,7 @@ async function handleAddVideoSubmit(event) {
   }
 
   if (editingVideo) {
-    editVideo(editingVideo, { nombre, link, estado, categoria });
+    editVideo(editingVideo, { nombre, link, estado, categoria, miniatura });
     return;
   }
 
@@ -1149,7 +1159,8 @@ async function handleAddVideoSubmit(event) {
         nombre: nombre.trim(),
         link: link.trim(),
         estado: estado || "Por ver",
-        categoria: categoria.trim() || "Tango"
+        categoria: categoria.trim() || "Tango",
+        miniatura
       })
     });
     if (!response.ok) throw new Error(`Google Apps Script respondió con estado ${response.status}.`);
@@ -1163,7 +1174,7 @@ async function handleAddVideoSubmit(event) {
     elements.addVideoSubmit.disabled = false;
   }
 
-  const video = { nombre, link, estado, categoria, miniatura: "" };
+  const video = { nombre, link, estado, categoria, miniatura };
   video.key = makeVideoKey(video);
   state.videos.unshift(video);
   state.category = "Todas";
